@@ -3,7 +3,7 @@
   "short_name": "Chess Coach",
   "description": "Тренер по шахматам: разбор партий, тактика, дебюты, эндшпили",
   "lang": "ru",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

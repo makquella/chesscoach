@@ -1,6 +1,6 @@
 // Офлайн для веб-версии: оболочка и движок кладутся в кэш сразу, остальное — при первом запросе.
-// Отдаём из кэша и тихо обновляем из сети: новая версия видна со следующего запуска. VER меняй, чтобы сбросить кэш целиком.
-const VER = 'cc-3', CORE = ['./', 'index.html', 'style.css', 'lib/cg.css', 'theme.js', 'app.js', 'engine.js', 'webhost.js', 'manifest.webmanifest',
+// VER меняй, чтобы сбросить кэш целиком.
+const VER = 'cc-4', CORE = ['./', 'style.css', 'lib/cg.css', 'theme.js', 'app.js', 'engine.js', 'webhost.js', 'manifest.webmanifest',
   'sf/stockfish-19-lite-single.js', 'sf/stockfish-19-lite-single.wasm',
   'sf/stockfish-19-lite.js', 'sf/stockfish-19-lite.wasm', 'icons/icon-192.png'];
 
@@ -14,8 +14,15 @@ self.addEventListener('fetch', e => {
   // Тяжёлое и неизменное (движок, задачи, шрифты, звуки) — сразу из кэша.
   const heavy = /\/(sf|fonts|sound|pieces|icons)\/|tactics\.txt$|book\.json$/.test(new URL(r.url).pathname);
   e.respondWith(caches.open(VER).then(async c => {
-    const hit = await c.match(r, { ignoreSearch: true });
-    const net = fetch(r).then(res => { if (res.ok) c.put(r, res.clone()); return res; });
+    let hit = await c.match(r, { ignoreSearch: true });
+    // Safari не принимает от воркера ответ, который пришёл через редирект (Pages переводит /index.html на /):
+    // пересобираем такой ответ заново, без пометки о редиректе.
+    const net = fetch(r).then(async res => {
+      if (res.redirected) res = new Response(await res.blob(), { status: res.status, statusText: res.statusText, headers: res.headers });
+      if (res.ok) c.put(r, res.clone());
+      return res;
+    });
+    if (hit?.redirected) { await c.delete(r, { ignoreSearch: true }); hit = null; }
     if (hit && heavy) { e.waitUntil(net.catch(() => {})); return hit; }
     try { return await net; } catch (err) { if (hit) return hit; throw err; }
   }));

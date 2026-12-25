@@ -81,6 +81,6 @@ function send(m) {
 
 // Офлайн и «На экран Домой»: сервис-воркер только по https или на localhost.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)))
-  setTimeout(() => navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw:', e)), 3000);
+  setTimeout(() => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(e => console.warn('sw:', e)), 3000);
 
 export default { postMessage: send, addEventListener: (type, f) => { if (type === 'message') subs.push(f); } };
