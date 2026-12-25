@@ -467,3 +467,17 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 @container side (min-width:760px){.anl-pc{font-size:84px}.anl-tip{font-size:15px}}
 @media(max-height:740px){.anl{gap:6px}.anl-pc{font-size:40px}.anl-tip{-webkit-line-clamp:1}}
 @media(prefers-reduced-motion:reduce){.anl-bar i{transition:none}.anl-tip.in{animation:none}}
+/* телефон: доска целиком на экране, игроки над и под доской */
+@media(max-width:700px){
+.play,.play.nobar{--b:round(down,min(calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)),calc(100dvh - 250px)),8px);display:flex!important;flex-direction:column;height:auto;align-items:stretch}
+.play>.board{order:-3;align-self:center;flex:none}
+.play>.bar{display:none}
+.play>.side{display:contents}
+.play>.side>.pl:first-child{order:-4}
+.play>.side>.pl:last-child{order:-2}
+.play>.side>.ctl{order:-1;border-bottom:2px solid var(--ink)}
+.play>.side>*{flex:none}
+.play #coach{min-height:0}
+.play .low{min-height:220px;max-height:45dvh}
+.anl-pc{font-size:50px}
+}

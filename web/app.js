@@ -139,8 +139,8 @@ async function backfill(first) {
   filling = true; let any = false;
   for (const g of [...(first ? [first] : []), ...db.games]) {
     if (maia.dead || running) break;
-    if (old(g)) { C.refresh(g, book); any = true; save(); if (view === 'review' && cur === g) update(); await sleep(0); }
-    if (stale(g) && await human(g)) { any = true; save(); if (view === 'review' && cur === g) update(); }
+    if (old(g)) { C.refresh(g, book); any = true; save(); if (view === 'review' && cur?.id === g.id) update(); await sleep(0); }
+    if (stale(g) && await human(g)) { any = true; save(); if (view === 'review' && cur?.id === g.id) update(); }
   }
   filling = false;
   if (any && view === 'progress') render();
@@ -192,7 +192,7 @@ async function refine(g, ev) {
     if (running.stop) return false;
     if (res?.length) { const b = res[0]; ev[i] = { ...(b.mate != null ? { mate: b.mate } : { cp: b.cp }), lines: res, only: ev[i].only }; }
     running.fixed++;
-    if (view === 'review' && cur === g) { drawProgress(); drawGraph(); if (ply === i && !vari) { live = ev[i]; drawEval(); } }
+    if (view === 'review' && cur?.id === g.id) { drawProgress(); drawGraph(); if (ply === i && !vari) { live = ev[i]; drawEval(); } }
   }
   return true;
 }
@@ -206,7 +206,7 @@ async function analyse(g, preset) {
     running.at = i;
     if (t && (i === n || ch.isGameOver() && !ch.isThreefoldRepetition())) ev[i] = t;
     else {
-      if (view === 'review' && cur === g && follow && !vari && ply !== i) { ply = i; update(); }
+      if (view === 'review' && cur?.id === g.id && follow && !vari && ply !== i) { ply = i; update(); }
       const res = await engine.search({
         pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: ch.turn(), movetime: PRESETS[preset][1], newGame: running.i === 0,
       }).promise;
@@ -216,7 +216,7 @@ async function analyse(g, preset) {
     }
     ch.undo();
     running.i = n - i + 1; jobLabel();
-    if (view === 'review' && cur === g) { drawProgress(); drawGraph(); if (ply === i && !vari) { live = ev[i]; drawEval(); } }
+    if (view === 'review' && cur?.id === g.id) { drawProgress(); drawGraph(); if (ply === i && !vari) { live = ev[i]; drawEval(); } }
   }
   return ev;
 }
@@ -338,6 +338,8 @@ function drawProgress() {
   q('.anl-row em').textContent = turns ? plural(turns, 'резкий поворот', 'резких поворота', 'резких поворотов') : '';
   if (tp.textContent !== tip) { tp.textContent = tip; tp.classList.remove('in'); void tp.offsetWidth; tp.classList.add('in'); }
   $('#fol').hidden = follow;
+  // Доска показывает позицию, которую сейчас считает движок (пока пользователь сам не листает ходы).
+  if (follow && !vari && r.at != null && ply !== r.at && $('#board')) { ply = r.at; update(); }
 }
 let tips = null;
 const TIPS = () => tips ||= Object.values(C.THEMES).flatMap(t => t.tips);

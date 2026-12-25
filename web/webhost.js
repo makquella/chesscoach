@@ -4,7 +4,9 @@ export const NO_MAIA = 'Maia работает только в программе
 // Многопоточный Stockfish нужен SharedArrayBuffer, а он есть только при COOP/COEP (web/_headers). Иначе — однопоточный.
 const SF1 = 'sf/stockfish-19-lite-single.js', SFN = 'sf/stockfish-19-lite.js';
 const CORES = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
-let multi = self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined' && CORES > 1;
+// Safari (iPhone, iPad, Mac): многопоточная сборка там работает в разы медленнее однопоточной, поэтому не берём её.
+const UA = navigator.userAgent, APPLE = /iP(hone|ad|od)/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || (/Safari\//.test(UA) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/.test(UA));
+let multi = !APPLE && self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined' && CORES > 1;
 const subs = [];
 const reply = s => setTimeout(() => { for (const f of subs) f({ data: s }); });
 
@@ -47,7 +49,7 @@ function engine() {
 function uci(c) {
   if (!sf) return;
   if (/^setoption name Threads /.test(c)) { if (multi) sf.postMessage('setoption name Threads value ' + CORES); return; }
-  sf.postMessage(c.replace(/^(setoption name Hash value )\d+/, '$164'));
+  sf.postMessage(c.replace(/^(setoption name Hash value )\d+/, '$1' + (APPLE ? 16 : 64)));
 }
 
 async function get(tag, id, url, ok, headers) {
