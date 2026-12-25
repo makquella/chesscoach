@@ -21,7 +21,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 // Значки фигур в нотации рисуем силуэтами с доски.
 const FG = { '♔': ['k', 'король'], '♕': ['q', 'ферзь'], '♖': ['r', 'ладья'], '♗': ['b', 'слон'], '♘': ['n', 'конь'] };
 const rich = s => esc(s).replace(/([♔♕♖♗♘])(\S*)/g, (_, c, t) => `<span class="nw"><i class="fg ${FG[c][0]}" role="img" aria-label="${FG[c][1]}"></i>${t}</span>`);
-const PRESETS = { fast: ['Быстро', 400], normal: ['Обычно', 1000], deep: ['Глубоко', 3000] };
+// phone — умолчание веб-версии: телефону 1 с на позицию слишком долго, ошибки потом уточняются точнее (refine).
+const PRESETS = { phone: ['Телефон', 300], fast: ['Быстро', 400], normal: ['Обычно', 1000], deep: ['Глубоко', 3000] };
 const BOARDS = { graphite: 'Графит', wood: 'Дерево', green: 'Зелёная', blue: 'Синяя' };
 const DAY = 864e5, INTERVAL = [0, 1, 3, 7, 16, 35];
 const LOUD = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
@@ -50,6 +51,7 @@ host.on('saved', () => {});
 maia.onFallback = () => toast('Видеокарта не подошла, Maia считает на процессоре');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let demoId = 0; // растёт, когда показ варианта на доске надо прервать
+let follow = false, tipT = 0; // доска идёт за разбором, пока пользователь сам не листает ходы; таймер подсказок экрана разбора
 
 // ---------- тема ----------
 const sysDark = matchMedia('(prefers-color-scheme: dark)');
@@ -92,12 +94,12 @@ function openBoard(fen = DEFAULT_POSITION) {
   ply = 0; vari = { base: 0, line: [], idx: 0 }; flip = fen.split(' ')[1] === 'b'; go('review');
 }
 function openGame(g, at = 0) {
-  cur = g; ply = at; vari = null; flip = g.hero === 'b';
+  cur = g; ply = at; vari = null; flip = g.hero === 'b'; follow = !g.an && !at;
   if (g.fresh) { g.fresh = false; save(); }
   if (!g.an && running?.id !== g.id) {
-    // Открытая партия важнее фонового разбора: он уступает место и продолжится после неё.
+    // Открытая партия важнее любого другого разбора: тот уступает место и начнётся заново после неё.
     queue = queue.filter(id => id !== g.id);
-    if (running && autoIds.has(running.id)) { running.stop = true; queue.unshift(running.id); }
+    if (running) { running.stop = true; queue.unshift(running.id); }
     enqueue([g.id], true);
   }
   go('review'); if (stale(g)) backfill(g);
@@ -158,10 +160,11 @@ async function runQueue() {
   while (queue.length) {
     const g = byId(queue.shift());
     if (!g) continue;
-    running = { id: g.id, i: 0, n: g.moves.length + 1, ev: [] };
+    running = { id: g.id, i: 0, n: g.moves.length + 1, ev: [], at: -1, t0: Date.now(), tip: Math.floor(Math.random() * 1e3) };
     jobLabel(); if (view === 'library') drawList();
     try {
-      const ev = await analyse(g, db.preset);
+      let ev = await analyse(g, db.preset);
+      if (ev && PRESETS[db.preset][1] < 1000 && !await refine(g, ev)) ev = null;
       if (ev && byId(g.id)) {
         const an = C.finish(g, ev, book), mvs = C.replay(g);
         for (const [i, n] of an.notes.entries()) if (n.sac) {
@@ -176,6 +179,23 @@ async function runQueue() {
   }
   backfill();
 }
+// Быстрый разбор (меньше 1 с на позицию) пересчитывает точнее только позиции вокруг ошибок, зевков и упущенных шансов.
+async function refine(g, ev) {
+  const mvs = C.replay(g), ids = new Set();
+  C.finish(g, ev, book).notes.forEach((q, i) => { if (['mistake', 'blunder', 'miss'].includes(q.cls)) ids.add(i).add(i + 1); });
+  const todo = [...ids].filter(i => ev[i]?.lines).sort((a, b) => b - a).slice(0, 12);
+  running.fix = todo.length; running.fixed = 0;
+  for (const i of todo) {
+    if (running.stop) return false;
+    running.at = i;
+    const res = await engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], movetime: 1000 }).promise;
+    if (running.stop) return false;
+    if (res?.length) { const b = res[0]; ev[i] = { ...(b.mate != null ? { mate: b.mate } : { cp: b.cp }), lines: res, only: ev[i].only }; }
+    running.fixed++;
+    if (view === 'review' && cur === g) { drawProgress(); drawGraph(); if (ply === i && !vari) { live = ev[i]; drawEval(); } }
+  }
+  return true;
+}
 // Идём с конца партии: найденное в поздних позициях остаётся в хеше движка и помогает оценить ранние.
 async function analyse(g, preset) {
   const mvs = C.replay(g), ev = running.ev, n = mvs.length, ch = new Chess(g.start);
@@ -183,8 +203,10 @@ async function analyse(g, preset) {
   for (let i = n; i >= 0; i--) {
     if (running.stop) return null;
     const t = C.terminal(ch);
+    running.at = i;
     if (t && (i === n || ch.isGameOver() && !ch.isThreefoldRepetition())) ev[i] = t;
     else {
+      if (view === 'review' && cur === g && follow && !vari && ply !== i) { ply = i; update(); }
       const res = await engine.search({
         pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: ch.turn(), movetime: PRESETS[preset][1], newGame: running.i === 0,
       }).promise;
@@ -277,7 +299,7 @@ function renderReview() {
   cg = makeBoard($('#board'), onUserMove);
   main.querySelectorAll('.ctl [data-k]').forEach(b => b.onclick = () => key(b.dataset.k));
   $('.side').onclick = e => { const b = e.target.closest('[data-h]'); if (b) setHero(cur, cur.hero === b.dataset.h ? null : b.dataset.h); };
-  if ($('#re')) $('#re').onclick = () => { cur.an = null; enqueue([cur.id], true); renderReview(); };
+  if ($('#re')) $('#re').onclick = () => { cur.an = null; follow = true; enqueue([cur.id], true); renderReview(); };
   $('#fen').onclick = () => navigator.clipboard.writeText(position().fen).then(() => toast('Позиция скопирована'), () => toast(position().fen));
   drawGraph(); drawMoves(); update();
 }
@@ -293,8 +315,39 @@ function setHero(g, side) {
 }
 function drawProgress() {
   if (!$('#coach') || cur.an || vari?.idx) return;
-  const on = running?.id === cur.id;
-  slab({ big: on ? `${running.i}/${running.n}` : 'В очереди', label: on ? 'Разбираю партию с конца' : 'Начну, как только закончу предыдущую', text: '<p class="mut">Ходы уже можно листать.</p>' });
+  const r = running?.id === cur.id ? running : null; anlTick();
+  if (!r) return slab({ big: 'В очереди', label: 'Начну, как только закончу предыдущую', text: '<p class="mut">Ходы уже можно листать.</p>' });
+  // Экран разбора: процент, позиция, которую сейчас считает движок, её оценка, резкие повороты и сменяющиеся советы.
+  const fix = r.fix != null, quick = PRESETS[db.preset][1] < 1000, n = cur.moves.length, ev = r.ev, mvs = C.replay(cur);
+  const pc = Math.min(100, Math.round(quick ? 90 * r.i / r.n + (fix ? 10 * r.fixed / Math.max(1, r.fix) : 0) : 100 * r.i / r.n));
+  const at = ev[r.at] || r.at >= n ? r.at : r.at + 1, m = mvs[at - 1];
+  let turns = 0; for (let j = 0; j < n; j++) if (ev[j] && ev[j + 1] && Math.abs(C.win(ev[j + 1]) - C.win(ev[j])) >= 20) turns++;
+  const t = (Date.now() - r.t0) / 1e3, left = !fix && r.i >= 3 ? Math.round(t / r.i * (r.n - r.i) * (quick ? 1.15 : 1)) : 0;
+  const sub = fix ? `${r.fixed} из ${r.fix} спорных позиций` : `${r.i} из ${r.n} позиций` + (left > 4 ? `, ещё ≈ ${left > 90 ? Math.round(left / 60) + ' мин' : left + ' с'}` : '');
+  const tl = TIPS(), tip = tl[(r.tip + Math.floor(Date.now() / 6000)) % tl.length];
+  // Каркас строим один раз и дальше меняем части: так полоса плавно растёт, а совет не мигает.
+  let el = $('#coach .anl');
+  if (!el) {
+    slab({ html: '<div class="anl"><div class="anl-h"><b class="anl-pc num"></b><span class="anl-st"><b></b><span></span></span></div><div class="anl-bar"><i></i></div><div class="anl-row"><span></span><b class="num"></b><em></em></div><p class="anl-tip"></p><button class="btn" id="fol">Следить за разбором</button></div>' });
+    el = $('#coach .anl'); $('#fol').onclick = () => { follow = true; drawProgress(); };
+  }
+  const q = s => el.querySelector(s), tp = q('.anl-tip');
+  q('.anl-pc').innerHTML = `${pc}<small>%</small>`; q('.anl-st b').textContent = fix ? 'Уточняю ошибки' : 'Разбираю с конца'; q('.anl-st span').textContent = sub;
+  q('.anl-bar i').style.width = pc + '%';
+  q('.anl-row span').innerHTML = at > 0 && m ? rich(C.numbered(m.before, [m.san])) : 'Начальная позиция'; q('.anl-row b').textContent = C.evText(ev[at]);
+  q('.anl-row em').textContent = turns ? plural(turns, 'резкий поворот', 'резких поворота', 'резких поворотов') : '';
+  if (tp.textContent !== tip) { tp.textContent = tip; tp.classList.remove('in'); void tp.offsetWidth; tp.classList.add('in'); }
+  $('#fol').hidden = follow;
+}
+let tips = null;
+const TIPS = () => tips ||= Object.values(C.THEMES).flatMap(t => t.tips);
+// Пока открыт экран разбора, раз в 3 секунды обновляем время и совет. Сам останавливается, когда разбор кончился или экран сменился.
+function anlTick() {
+  if (tipT) return;
+  tipT = setInterval(() => {
+    if (view !== 'review' || !cur || cur.an || cur.free || (running?.id !== cur.id && !queue.includes(cur.id))) { clearInterval(tipT); tipT = 0; return; }
+    drawProgress();
+  }, 3000);
 }
 function drawReport() {
   const an = cur.an, name = an.opening?.[1] || 'Партия разобрана';
@@ -416,7 +469,7 @@ function drawMoves() {
     if (vari?.base === i + 1 && vari.line.length) h += (k % 2 === 0 ? '<span></span>' : '') + vh() + (k % 2 === 0 && mvs[i + 1] ? '<span></span><span></span>' : '');
   });
   el.innerHTML = h || '<span class="mut" style="grid-column:1/-1;padding:6px 18px">Сделай ход на доске.</span>';
-  el.querySelectorAll('button.mv').forEach(b => b.onclick = () => { demoId++; const i = b.dataset.i; if (i[0] === 'v') vari.idx = +i.slice(1); else { ply = +i; if (vari) { vari = null; drawMoves(); } } update(); });
+  el.querySelectorAll('button.mv').forEach(b => b.onclick = () => { demoId++; follow = false; const i = b.dataset.i; if (i[0] === 'v') vari.idx = +i.slice(1); else { ply = +i; if (vari) { vari = null; drawMoves(); } } update(); });
 }
 const fenAt = i => i ? C.replay(cur)[i - 1].after : cur.start;
 // График шансов. Пока идёт разбор, рисуется справа налево: анализ начинается с конца партии.
@@ -440,7 +493,7 @@ function addVar(m) {
   vari.line = [...vari.line.slice(0, vari.idx), { san: m.san, uci: m.lan, fen: m.after }]; vari.idx++;
 }
 async function onUserMove(from, to) {
-  demoId++;
+  demoId++; follow = false;
   const m = await promoIfNeeded(position().fen, from, to);
   if (!m) return update();
   if (!vari && C.replay(cur)[ply]?.lan === m.lan) ply++;
@@ -455,7 +508,7 @@ function playLine(pv, foe) {
   if (n) { vari.idx = at + 1; vari.foe = foe; drawMoves(); update(); }
 }
 function key(k) {
-  const n = cur.moves.length; demoId++;
+  const n = cur.moves.length; demoId++; if (!/^[fFаА]$/.test(k)) follow = false;
   if (/^[fFаА]$/.test(k)) flip = !flip;
   else if (vari) {
     if (k === 'ArrowLeft') vari.idx--; else if (k === 'ArrowRight') vari.idx = Math.min(vari.line.length, vari.idx + 1);
@@ -623,7 +676,7 @@ function settings() {
   const opt = (k, v, t, extra = '') => `<button data-${k}="${v}" class="${db[{ th: 'theme', bd: 'board', pr: 'preset', dv: 'device', au: 'auto', sn: 'sound' }[k]] === v ? 'on' : ''}" ${extra}>${t}</button>`;
   const d = dialog(`<h2>Настройки</h2><div class="set"><div><h3>Тема</h3><div class="opt">${opt('th', 'white', 'Белые')}${opt('th', 'black', 'Чёрные')}${opt('th', 'auto', BROWSER ? 'Как в системе' : 'Как в Windows')}</div></div>
   <div><h3>Доска</h3><div class="opt bd">${Object.entries(BOARDS).map(([k, n]) => opt('bd', k, '', `data-board="${k}" aria-label="${n}" title="${n}"`)).join('')}</div></div>
-  <div><h3>Глубина разбора, секунд на ход</h3><div class="opt">${Object.entries(PRESETS).map(([k, [n, ms]]) => opt('pr', k, `${n}, ${String(ms / 1000).replace('.', ',')}`)).join('')}</div></div>
+  <div><h3>Глубина разбора, секунд на ход</h3><div class="opt">${Object.entries(PRESETS).filter(([k]) => k !== 'phone' || BROWSER || db.preset === k).map(([k, [n, ms]]) => opt('pr', k, `${n}, ${String(ms / 1000).replace('.', ',')}`)).join('')}</div></div>
   ${BROWSER ? '' : `<div><h3>Maia считает на</h3><div class="opt">${opt('dv', 'gpu', 'Видеокарте')}${opt('dv', 'cpu', 'Процессоре')}</div></div>
   <div><h3>С какими игроками тебя сравнивать</h3><select id="lvl"><option value="auto">По рейтингу из партии</option>${LEVELS.map(l => `<option ${db.level == l ? 'selected' : ''}>${l}</option>`).join('')}</select><p class="mut" style="margin-top:6px">Maia училась на партиях Lichess, там рейтинг обычно выше, чем на chess.com. Если сравнение не похоже на правду, выбери уровень сам.</p></div>`}
   <div><h3>Новые партии с chess.com${db.liNick ? ' и Lichess' : ''}</h3><div class="opt">${opt('au', true, 'Разбирать сразу')}${opt('au', false, 'Только вручную')}</div></div>
@@ -635,7 +688,7 @@ function settings() {
   const again = () => { save(); settings(); };
   d.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { db.theme = b.dataset.th; applyTheme(true); again(); });
   d.querySelectorAll('[data-bd]').forEach(b => b.onclick = () => { db.board = b.dataset.bd; applyTheme(); again(); });
-  d.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { db.preset = b.dataset.pr; again(); });
+  d.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { db.preset = b.dataset.pr; db.pset = true; again(); });
   d.querySelectorAll('[data-dv]').forEach(b => b.onclick = () => { db.device = b.dataset.dv; maia.use(db.device); again(); });
   d.querySelectorAll('[data-au]').forEach(b => b.onclick = () => { db.auto = b.dataset.au === 'true'; again(); if (db.auto) { autoNew(); autoResume(); } });
   d.querySelectorAll('[data-sn]').forEach(b => b.onclick = () => { sound.on = db.sound = b.dataset.sn === 'true'; again(); sound.play('move'); });
@@ -1440,6 +1493,8 @@ Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark, g
 host.on('env', n => engine.start(+n));
 host.on('data', async s => {
   try { db = { ...db, ...JSON.parse(s) }; } catch { toast('Файл данных повреждён, начинаю с пустой базы'); }
+  if (BROWSER && !db.pset && db.preset === 'normal') db.preset = 'phone'; // глубину сам не выбирал — в браузере быстрее
+  if (!PRESETS[db.preset]) db.preset = 'normal';
   applyTheme(); maia.use(db.device); sound.on = db.sound;
   await Promise.all([fetch('book.json').then(r => r.json()).then(b => { book = b; }), T.load()].map(p => p.catch(e => console.error(e))));
   go(db.ccNick || db.games.some(g => g.an) ? 'today' : 'library'); window.ready = true; lastPoll = Date.now();

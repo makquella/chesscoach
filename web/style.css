@@ -425,7 +425,8 @@ nav button{padding:0 14px;font-size:14.5px}nav button.on::after{left:14px;right:
 .cal .d{padding:5px 6px}.cal .d b{font-size:15px}
 /* «Играть», настройки */
 .hello>div{padding:28px 16px;justify-content:flex-start;gap:22px}
-.lvls{grid-template-columns:repeat(5,1fr);gap:4px}.lvls button{min-height:44px}
+.lvls{grid-template-columns:repeat(5,1fr);gap:4px}.lvls button{min-height:44px;height:48px;aspect-ratio:auto}
+.wks{max-width:none}
 .set{grid-template-columns:minmax(0,1fr)!important;gap:18px}
 .opt.bd button{width:56px;height:56px}
 dialog{padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
@@ -444,3 +445,25 @@ table{display:block;overflow-x:auto}
 .rph{grid-template-columns:72px minmax(0,1fr)}.rph .mini{width:72px;height:72px}
 main{padding-bottom:env(safe-area-inset-bottom)}
 }
+
+/* экран разбора */
+.anl{display:flex;flex-direction:column;gap:9px;height:100%;min-height:0;position:relative}
+.anl-h{display:flex;align-items:flex-end;gap:14px;min-width:0}
+.anl-pc{font:900 62px/.86 var(--disp);letter-spacing:-.05em;flex:none}
+.anl-pc small{font-size:.42em;letter-spacing:0;margin-left:3px}
+.anl-st{display:flex;flex-direction:column;gap:3px;min-width:0;padding-bottom:2px}
+.anl-st b{font:700 15px/1.15 var(--disp);letter-spacing:-.02em}
+.anl-st span{color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.anl-bar{height:8px;flex:none;background:var(--t2);overflow:hidden}
+.anl-bar i{display:block;height:100%;width:0;background:var(--ink);transition:width .35s cubic-bezier(.2,.8,.2,1)}
+.anl-row{display:flex;align-items:baseline;gap:10px;font-size:14px;white-space:nowrap;min-width:0}
+.anl-row b{font:800 15px/1 var(--disp);letter-spacing:-.02em}
+.anl-row em{margin-left:auto;font-style:normal;color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.anl-tip{font-size:13.5px;line-height:1.35;color:var(--mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.anl-tip.in{animation:anlIn .45s ease}
+.anl .btn{margin-top:auto;padding:5px 12px}
+.anl .btn[hidden]{display:none}
+@keyframes anlIn{from{opacity:0;transform:translateY(5px)}}
+@container side (min-width:760px){.anl-pc{font-size:84px}.anl-tip{font-size:15px}}
+@media(max-height:740px){.anl{gap:6px}.anl-pc{font-size:40px}.anl-tip{-webkit-line-clamp:1}}
+@media(prefers-reduced-motion:reduce){.anl-bar i{transition:none}.anl-tip.in{animation:none}}

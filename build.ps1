@@ -27,7 +27,8 @@ $a = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65
   "/resource:$root\vendor\Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll",
   "/resource:$root\vendor\Microsoft.Web.WebView2.WinForms.dll,Microsoft.Web.WebView2.WinForms.dll",
   "/resource:$obj\stockfish.gz,stockfish.exe", "/resource:$obj\loader.gz,WebView2Loader.dll")
-Get-ChildItem "$root\web" -Recurse -File | ForEach-Object { $a += "/resource:$($_.FullName),web/$($_.FullName.Substring("$root\web\".Length).Replace('\','/'))" }
+# web\sf (Stockfish WASM) и _headers нужны только веб-версии.
+Get-ChildItem "$root\web" -Recurse -File | Where-Object { $_.FullName -notlike "$root\web\sf\*" -and $_.Name -ne '_headers' } | ForEach-Object { $a += "/resource:$($_.FullName),web/$($_.FullName.Substring("$root\web\".Length).Replace('\','/'))" }
 Get-ChildItem "$root\vendor\lc0" -File | ForEach-Object { $a += "/resource:$obj\lc0-$($_.Name).gz,lc0/$($_.Name)" }
 Get-ChildItem "$root\vendor\maia" -File | ForEach-Object { $a += "/resource:$($_.FullName),maia/$($_.Name)" }
 Get-ChildItem "$root\vendor\licenses" -File | ForEach-Object { $a += "/resource:$($_.FullName),web/licenses/$($_.Name)" }

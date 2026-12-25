@@ -1,7 +1,10 @@
 // Оболочка для обычного браузера (Safari на iPhone, Chrome): те же сообщения, что у WebView2 в host/Program.cs.
 // Данные — в IndexedDB, Stockfish — WASM в воркере, chess.com и Lichess — напрямую (их API разрешают CORS).
 export const NO_MAIA = 'Maia работает только в программе для Windows';
-const SF = 'sf/stockfish-19-lite-single.js';
+// Многопоточный Stockfish нужен SharedArrayBuffer, а он есть только при COOP/COEP (web/_headers). Иначе — однопоточный.
+const SF1 = 'sf/stockfish-19-lite-single.js', SFN = 'sf/stockfish-19-lite.js';
+const CORES = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+let multi = self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined' && CORES > 1;
 const subs = [];
 const reply = s => setTimeout(() => { for (const f of subs) f({ data: s }); });
 
@@ -26,16 +29,24 @@ async function store(s) {
   try { localStorage.setItem(LS, s); reply('saved'); } catch (e) { reply('savefail ' + (e?.message || e)); }
 }
 
-// Stockfish 19 lite, однопоточный: работает без COOP/COEP, значит и на iOS. Threads не нужен, Hash урезаем под память телефона.
-let sf = null;
+// Stockfish 19 lite в воркере. Hash урезаем под память телефона. Если многопоточный не запустился
+// (ошибка или нет uciok за 10 с), тихо переходим на однопоточный и повторяем uci.
+let sf = null, wait = 0;
 function engine() {
-  sf?.terminate();
-  sf = new Worker(SF);
-  sf.onmessage = e => { for (const l of String(e.data).split('\n')) if (l) reply('uci ' + l); };
-  sf.onerror = e => { e.preventDefault?.(); sf?.terminate(); sf = null; reply('enginefail ' + (e.message || 'Stockfish не запустился')); };
+  sf?.terminate(); clearTimeout(wait); wait = 0;
+  const w = sf = new Worker(multi ? SFN : SF1), mt = multi;
+  const drop = () => { multi = false; w.terminate(); if (sf === w) { engine(); sf.postMessage('uci'); } };
+  if (mt) wait = setTimeout(drop, 10000);
+  w.onmessage = e => { for (const l of String(e.data).split('\n')) if (l) { if (l === 'uciok') { clearTimeout(wait); wait = 0; } reply('uci ' + l); } };
+  w.onerror = e => {
+    e.preventDefault?.(); if (sf !== w) return;
+    if (mt && wait) { clearTimeout(wait); wait = 0; return drop(); }
+    multi = false; w.terminate(); sf = null; reply('enginefail ' + (e.message || 'Stockfish не запустился'));
+  };
 }
 function uci(c) {
-  if (!sf || /^setoption name Threads /.test(c)) return;
+  if (!sf) return;
+  if (/^setoption name Threads /.test(c)) { if (multi) sf.postMessage('setoption name Threads value ' + CORES); return; }
   sf.postMessage(c.replace(/^(setoption name Hash value )\d+/, '$164'));
 }
 
