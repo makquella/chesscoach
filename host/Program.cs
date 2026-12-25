@@ -1,0 +1,304 @@
+// Оболочка: окно WebView2 + процесс Stockfish. Сетевого сервера нет, интерфейс отдаётся из ресурсов exe.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+[assembly: AssemblyTitle("Chess Coach")]
+[assembly: AssemblyProduct("Chess Coach")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.6.2")]
+
+static class Program
+{
+    public static string DataDir;
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "ChessCoach");
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--data") DataDir = Path.GetFullPath(args[i + 1]);
+
+        AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e)
+        {
+            using (Stream r = Res(new AssemblyName(e.Name).Name + ".dll"))
+            {
+                if (r == null) return null;
+                var m = new MemoryStream(); r.CopyTo(m);
+                return Assembly.Load(m.ToArray());
+            }
+        };
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+
+        // Две копии с одной папкой данных затирали бы сохранения друг друга.
+        bool first;
+        string key = "ChessCoach-" + DataDir.ToLowerInvariant().Replace('\\', '/');
+        using (new Mutex(true, key, out first))
+        {
+            if (!first) { MessageBox.Show("Chess Coach уже запущен.", "Chess Coach"); return; }
+            try { Directory.CreateDirectory(DataDir); Run(); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Chess Coach: ошибка запуска", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        }
+    }
+
+    // Отдельный метод, чтобы JIT искал сборки WebView2 уже после подписки на AssemblyResolve.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void Run() { Application.Run(new MainForm()); }
+
+    public static Stream Res(string name) { return Assembly.GetExecutingAssembly().GetManifestResourceStream(name); }
+}
+
+class MainForm : Form
+{
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+    const string Origin = "https://chesscoach.invalid/";
+    readonly WebView2 view = new WebView2();
+    readonly string bin = Path.Combine(Program.DataDir, "bin");
+    readonly string dataFile = Path.Combine(Program.DataDir, "data.json");
+    readonly string themeFile = Path.Combine(Program.DataDir, "theme.txt");
+    readonly Dictionary<string, Process> engines = new Dictionary<string, Process>();
+    string mode = "auto"; bool dark;
+
+    public MainForm()
+    {
+        Text = "Chess Coach";
+        if (File.Exists(themeFile)) mode = File.ReadAllText(themeFile).Trim();
+        dark = mode == "black" || (mode != "white" && SystemDark());
+        BackColor = PageColor();
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+        float k; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
+        Size = new Size(Math.Min((int)(1360 * k), wa.Width), Math.Min((int)(860 * k), wa.Height));
+        MinimumSize = new Size(Math.Min((int)(940 * k), wa.Width), Math.Min((int)(620 * k), wa.Height));
+        StartPosition = FormStartPosition.CenterScreen;
+        view.Dock = DockStyle.Fill;
+        view.DefaultBackgroundColor = BackColor;
+        Controls.Add(view);
+        Load += async delegate
+        {
+            try { await Init(); }
+            catch (WebView2RuntimeNotFoundException) { Fatal("Не найден Microsoft Edge WebView2 Runtime. Установите его с сайта Microsoft и запустите программу снова."); }
+            catch (Exception ex) { Fatal(ex.Message); }
+        };
+        FormClosed += delegate { StopEngine("sf"); StopEngine("maia"); };
+    }
+
+    static bool SystemDark()
+    {
+        object v = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
+        return v is int && (int)v == 0;
+    }
+    Color PageColor() { return dark ? Color.FromArgb(13, 13, 14) : Color.FromArgb(251, 251, 250); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); PaintFrame(); }
+    // Заголовок окна красится в цвет страницы (Windows 11; на старых версиях вызов просто не сработает).
+    void PaintFrame()
+    {
+        Color c = PageColor(), t = dark ? Color.White : Color.Black;
+        int d = dark ? 1 : 0, bg = ColorTranslator.ToWin32(c), fg = ColorTranslator.ToWin32(t);
+        DwmSetWindowAttribute(Handle, 20, ref d, 4);
+        DwmSetWindowAttribute(Handle, 35, ref bg, 4);
+        DwmSetWindowAttribute(Handle, 36, ref fg, 4);
+    }
+    void SetTheme(string arg)
+    {
+        string[] p = arg.Split(' ');
+        if (p.Length != 2) return;
+        dark = p[1] == "black";
+        if (p[0] != mode || !File.Exists(themeFile)) { mode = p[0]; File.WriteAllText(themeFile, mode); }
+        BackColor = PageColor(); view.DefaultBackgroundColor = BackColor; PaintFrame();
+    }
+
+    void Fatal(string msg) { MessageBox.Show(this, msg, "Chess Coach", MessageBoxButtons.OK, MessageBoxIcon.Error); Close(); }
+
+    async Task Init()
+    {
+        await Task.Run((Action)delegate
+        {
+            Directory.CreateDirectory(bin);
+            Unpack("WebView2Loader.dll", Path.Combine(bin, "WebView2Loader.dll"));
+            Unpack("stockfish.exe", Path.Combine(bin, "stockfish-19.exe"));
+            string lc = Path.Combine(bin, "lc0");
+            Directory.CreateDirectory(lc);
+            foreach (string res in Assembly.GetExecutingAssembly().GetManifestResourceNames())
+            {
+                if (res.StartsWith("lc0/")) Unpack(res, Path.Combine(lc, res.Substring(4)));
+                if (res.StartsWith("maia/")) UnpackRaw(res, Path.Combine(lc, res.Substring(5)));
+            }
+        });
+        CoreWebView2Environment.SetLoaderDllFolderPath(bin);
+        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.DataDir, "webview"));
+        await view.EnsureCoreWebView2Async(env);
+        var core = view.CoreWebView2;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.IsReputationCheckingRequired = false;
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += delegate(object s, CoreWebView2WebResourceRequestedEventArgs e) { e.Response = Serve(env, e.Request.Uri); };
+        core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e) { if (!e.Uri.StartsWith(Origin)) e.Cancel = true; };
+        core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; };
+        core.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs e) { OnMessage(e.TryGetWebMessageAsString()); };
+        core.Navigate(Origin + "index.html?" + (dark ? "black" : "white"));
+    }
+
+    static CoreWebView2WebResourceResponse Serve(CoreWebView2Environment env, string uri)
+    {
+        Stream body = null;
+        if (uri.StartsWith(Origin)) body = Program.Res("web/" + new Uri(uri).AbsolutePath.TrimStart('/'));
+        if (body == null) return env.CreateWebResourceResponse(null, 404, "Not Found", "");
+        string ext = Path.GetExtension(new Uri(uri).AbsolutePath);
+        string mime = ext == ".js" ? "text/javascript" : ext == ".css" ? "text/css" : ext == ".json" ? "application/json" : ext == ".html" ? "text/html" : ext == ".svg" ? "image/svg+xml" : ext == ".woff2" ? "font/woff2" : "text/plain";
+        return env.CreateWebResourceResponse(body, 200, "OK", "Content-Type: " + mime + (ext == ".woff2" ? "" : "; charset=utf-8") + "\r\nCache-Control: no-store\r\n" +
+            "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'");
+    }
+
+    static void UnpackRaw(string res, string target)
+    {
+        using (Stream r = Program.Res(res))
+        {
+            if (File.Exists(target) && new FileInfo(target).Length == r.Length) return;
+            using (var f = File.Create(target)) r.CopyTo(f);
+        }
+    }
+
+    static void Unpack(string res, string target)
+    {
+        string tmp = target + ".tmp";
+        using (Stream r = Program.Res(res))
+        {
+            var br = new BinaryReader(r);
+            long size = br.ReadInt64();
+            if (File.Exists(target) && new FileInfo(target).Length == size) return;
+            using (var gz = new GZipStream(r, CompressionMode.Decompress))
+            using (var f = File.Create(tmp)) gz.CopyTo(f);
+        }
+        if (File.Exists(target)) File.Delete(target);
+        File.Move(tmp, target);
+    }
+
+    void Send(string s) { if (view.CoreWebView2 != null) view.CoreWebView2.PostWebMessageAsString(s); }
+
+    void OnMessage(string m)
+    {
+        int sp = m.IndexOf(' ');
+        string cmd = sp < 0 ? m : m.Substring(0, sp), arg = sp < 0 ? "" : m.Substring(sp + 1);
+        try
+        {
+            if (cmd == "hello") { Send("env " + Environment.ProcessorCount); Send("data " + LoadData()); }
+            else if (cmd == "engine") StartEngine("sf", Path.Combine(bin, "stockfish-19.exe"), "", "uci ", "exit");
+            else if (cmd == "uci") Write("sf", arg);
+            else if (cmd == "maia") StartMaia(arg);
+            else if (cmd == "maianet") Write("maia", "setoption name WeightsFile value " + Net(arg));
+            else if (cmd == "maiauci") Write("maia", arg);
+            else if (cmd == "theme") SetTheme(arg);
+            else if (cmd == "cc") FetchChessCom(arg);
+            else if (cmd == "save") { SaveData(arg); Send("saved"); }
+        }
+        catch (Exception ex) { Send((cmd == "save" ? "savefail " : cmd.StartsWith("maia") ? "maiaexit " : "enginefail ") + ex.Message); }
+    }
+
+    // Единственное обращение в интернет: открытый API chess.com, только чтение и только по нику игрока.
+    static readonly HttpClient http = MakeHttp();
+    static HttpClient MakeHttp()
+    {
+        var c = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate });
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("ChessCoach/1.0");
+        c.Timeout = TimeSpan.FromSeconds(40);
+        return c;
+    }
+    async void FetchChessCom(string arg)
+    {
+        string id = arg.Substring(0, arg.IndexOf(' ')), path = arg.Substring(id.Length + 1), reply;
+        try
+        {
+            if (!Regex.IsMatch(path, "^[A-Za-z0-9_-]{1,40}/games/(archives|\\d{4}/\\d{2})$")) throw new ArgumentException("неверный ник");
+            using (HttpResponseMessage r = await http.GetAsync("https://api.chess.com/pub/player/" + path.ToLowerInvariant()))
+                reply = (int)r.StatusCode + " " + (r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync() : "");
+        }
+        catch (Exception ex) { reply = "0 " + ex.Message; }
+        if (!IsDisposed) Send("cc " + id + " " + reply);
+    }
+
+    static bool LooksComplete(string s) { s = s.Trim(); return s.StartsWith("{") && s.EndsWith("}"); }
+
+    string LoadData()
+    {
+        foreach (string p in new[] { dataFile, dataFile + ".bak" })
+            if (File.Exists(p)) { string s = File.ReadAllText(p, Encoding.UTF8); if (LooksComplete(s)) return s; }
+        return "{}";
+    }
+
+    void SaveData(string json)
+    {
+        string tmp = dataFile + ".tmp";
+        File.WriteAllText(tmp, json, new UTF8Encoding(false));
+        if (File.Exists(dataFile)) File.Replace(tmp, dataFile, dataFile + ".bak"); else File.Move(tmp, dataFile);
+    }
+
+    string Net(string level)
+    {
+        if (!Regex.IsMatch(level, "^1[1-9]00$")) throw new ArgumentException("нет такого уровня Maia");
+        return Path.Combine(bin, "lc0", "maia-" + level + ".pb.gz");
+    }
+
+    // arg: "gpu 1500" или "cpu 1500". Температура 1.0 — вероятности ходов ровно те, на которых сеть обучена.
+    void StartMaia(string arg)
+    {
+        string[] p = arg.Split(' ');
+        StartEngine("maia", Path.Combine(bin, "lc0", "lc0.exe"),
+            "--backend=" + (p[0] == "gpu" ? "onnx-dml" : "onnx-cpu") + " --verbose-move-stats --policy-softmax-temp=1.0 --weights=\"" + Net(p[1]) + "\"", "maiauci ", "maiaexit");
+    }
+
+    void StartEngine(string tag, string exe, string args, string prefix, string exit)
+    {
+        StopEngine(tag);
+        var p = new Process();
+        p.StartInfo = new ProcessStartInfo(exe, args)
+        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, WorkingDirectory = Path.GetDirectoryName(exe) };
+        p.Start();
+        try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+        engines[tag] = p;
+        var t = new Thread((ThreadStart)delegate
+        {
+            string line;
+            while ((line = p.StandardOutput.ReadLine()) != null)
+                if (line.IndexOf(" currmove ") < 0) Post(tag, p, prefix + line);
+            Post(tag, p, exit);
+        });
+        t.IsBackground = true; t.Start();
+    }
+
+    void Write(string tag, string line)
+    {
+        Process p;
+        if (!engines.TryGetValue(tag, out p) || p.HasExited) return;
+        p.StandardInput.WriteLine(line); p.StandardInput.Flush();
+    }
+
+    void Post(string tag, Process from, string s)
+    {
+        try { BeginInvoke((Action)delegate { Process p; if (engines.TryGetValue(tag, out p) && p == from) Send(s); }); } catch (InvalidOperationException) { }
+    }
+
+    void StopEngine(string tag)
+    {
+        Process p;
+        if (!engines.TryGetValue(tag, out p)) return;
+        engines.Remove(tag);
+        try { p.StandardInput.WriteLine("quit"); p.StandardInput.Close(); if (!p.WaitForExit(500)) p.Kill(); } catch { }
+    }
+}

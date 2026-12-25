@@ -1,0 +1,283 @@
+// Чистая шахматная логика: оценки, классы ходов, точность, подсказки тренера.
+import { Chess } from './lib/chess.js';
+import { VAL, gainOf, see, fig, uciMove, idea, why } from './explain.js';
+export { FIG, fig, uciMove, THEMES, tip, idea, see } from './explain.js';
+
+export const CLS = {
+  brilliant:  { g: '!!', name: 'Бриллиантовый', many: 'Бриллиантовые', c: '#1fd3bd' },
+  great:      { g: '!',  name: 'Отличная находка', many: 'Находки', c: '#6ea8ff' },
+  best:       { g: '★',  name: 'Лучший', many: 'Лучшие', c: '#8fcf4d' },
+  excellent:  { g: '✓',  name: 'Превосходный', many: 'Превосходные', c: '#8fcf4d' },
+  good:       { g: '·',  name: 'Хороший', many: 'Хорошие', c: '#b9bbb8' },
+  book:       { g: '≡',  name: 'Теория', many: 'Теория', c: '#b9bbb8' },
+  forced:     { g: '→',  name: 'Вынужденный', many: 'Вынужденные', c: '#b9bbb8' },
+  inaccuracy: { g: '?!', name: 'Неточность', many: 'Неточности', c: '#ffd21f' },
+  mistake:    { g: '?',  name: 'Ошибка', many: 'Ошибки', c: '#ff9a3d' },
+  miss:       { g: '×',  name: 'Упущенный шанс', many: 'Упущенные шансы', c: '#ff8fc0' },
+  blunder:    { g: '??', name: 'Зевок', many: 'Зевки', c: '#ff4a36' },
+};
+export const epd = fen => fen.split(' ').slice(0, 4).join(' ');
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+// Шансы белых в процентах (формула Lichess). Терминальные позиции несут готовое wp.
+export function win(ev) {
+  if (ev.wp != null) return ev.wp;
+  if (ev.mate != null) return ev.mate > 0 ? 100 : 0;
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * ev.cp)) - 1);
+}
+export const winFor = (ev, color) => color === 'w' ? win(ev) : 100 - win(ev);
+export function evText(ev) {
+  if (!ev) return '…';
+  if (ev.wp != null) return ev.wp === 50 ? '½' : '#';
+  if (ev.mate != null) return (ev.mate < 0 ? '−' : '') + 'M' + Math.abs(ev.mate);
+  const v = (Math.abs(ev.cp) / 100).toFixed(1);
+  return v === '0.0' ? '0.0' : (ev.cp > 0 ? '+' : '−') + v;
+}
+export function terminal(ch) {
+  if (ch.isCheckmate()) return { wp: ch.turn() === 'w' ? 0 : 100 };
+  if (ch.isDraw()) return { wp: 50 };
+  return null;
+}
+
+// ---------- PGN ----------
+export function splitPgn(text) {
+  const out = []; let cur = [], inMoves = false;
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const tag = /^\s*\[\w+\s+"/.test(line);
+    if (tag && inMoves) { out.push(cur.join('\n')); cur = []; inMoves = false; }
+    if (!tag && line.trim()) inMoves = true;
+    cur.push(line);
+  }
+  if (cur.join('').trim()) out.push(cur.join('\n'));
+  return out;
+}
+const hash = s => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = (a * 33) ^ c; b = (b * 31) ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
+
+export function parseGame(pgn) {
+  const ch = new Chess();
+  ch.loadPgn(pgn);
+  const h = ch.getHeaders(), mv = ch.history({ verbose: true });
+  if (!mv.length) throw new Error('в партии нет ходов');
+  if (h.Variant && !/standard|chess$|from position/i.test(h.Variant)) throw new Error('вариант «' + h.Variant + '» не поддерживается');
+  const clk = {};
+  for (const c of ch.getComments()) { const m = /\[%clk ([\d:.]+)\]/.exec(c.comment ?? ''); if (m) clk[c.fen] = m[1]; }
+  const v = k => h[k] && !/^\?|^\*$/.test(h[k]) ? h[k] : '';
+  const moves = mv.map(m => m.lan);
+  const g = {
+    white: v('White') || 'Белые', black: v('Black') || 'Чёрные', we: v('WhiteElo'), be: v('BlackElo'),
+    result: /^(1-0|0-1|1\/2-1\/2)$/.test(h.Result) ? h.Result : '*', date: (v('UTCDate') || v('Date')).replace(/\.\?\?/g, ''), event: v('Event'), tc: v('TimeControl'),
+    start: mv[0].before, moves, clocks: Object.keys(clk).length ? mv.map(m => clk[m.after] || '') : null, hero: null, an: null,
+  };
+  g.id = hash([g.white, g.black, g.date, v('UTCTime') || v('Round'), g.start, moves.join('')].join('|'));
+  return g;
+}
+
+const replays = new Map();
+export function replay(g) {
+  let r = replays.get(g.id);
+  if (!r) {
+    const ch = new Chess(g.start);
+    for (const u of g.moves) ch.move(uciMove(u));
+    r = ch.history({ verbose: true });
+    if (replays.size > 40) replays.delete(replays.keys().next().value);
+    replays.set(g.id, r);
+  }
+  return r;
+}
+export function pvSans(fen, pv, n = 8) {
+  const ch = new Chess(fen), out = [];
+  try { for (const u of pv.slice(0, n)) out.push(ch.move(uciMove(u)).san); } catch { /* обрезанный вариант */ }
+  return out;
+}
+export function numbered(fen, sans) {
+  const p = fen.split(' '); let n = +p[5], w = p[1] === 'w', s = '';
+  sans.forEach((m, i) => { s += (w ? n + '. ' : i === 0 ? n + '… ' : '') + fig(m) + ' '; if (!w) n++; w = !w; });
+  return s.trim();
+}
+
+// Чем соперник наказывает: вариант до его последнего взятия или шаха, чтобы показать на доске.
+export function punish(fen, pv, max = 5) {
+  const ch = new Chess(fen), out = []; let end = 1;
+  for (let i = 0; i < Math.min(max, pv.length); i++) {
+    let m; try { m = ch.move(uciMove(pv[i])); } catch { break; }
+    out.push({ uci: pv[i], san: m.san, fen: m.after });
+    if (i % 2 === 0 && (m.captured || m.promotion || /[+#]/.test(m.san))) end = i + 1;
+  }
+  return out.slice(0, end);
+}
+
+// ---------- жертвы ----------
+function bestCapture(ch) {
+  let best = 0;
+  const seen = new Set();
+  for (const m of ch.moves({ verbose: true })) {
+    if (!m.captured || seen.has(m.to)) continue;
+    seen.add(m.to);
+    best = Math.max(best, see(ch, m.to));
+  }
+  return best;
+}
+// Какую фигуру соперник может забрать после хода, не отдав взамен равноценное.
+export function sacrifice(mv, prevFen) {
+  const ch = new Chess(mv.after), before = prevFen && new Chess(prevFen).moves({ verbose: true });
+  let best = null;
+  for (const c of ch.moves({ verbose: true })) {
+    if (!c.captured || c.captured === 'p') continue;
+    if (mv.promotion && c.to === mv.to) continue;
+    // Соперник мог взять ту же фигуру ходом раньше и отказался — это уже не новая жертва.
+    if (c.to !== mv.to && before?.some(b => b.from === c.from && b.to === c.to && b.captured === c.captured)) continue;
+    ch.move(c);
+    const net = ch.isCheckmate() ? 0 : VAL[c.captured] - bestCapture(ch) - gainOf(mv);
+    ch.undo();
+    if (net >= 1 && (!best || net > best.net)) best = { net, piece: c.captured, sq: c.to, by: c.san, uci: c.lan };
+  }
+  return best;
+}
+
+// ---------- фазы ----------
+export function phases(mvs) {
+  let ph = 0;
+  return mvs.map((m, i) => {
+    const pc = (m.before.split(' ')[0].match(/[nbrq]/gi) || []).length;
+    if (pc <= 6) ph = 2; else if (ph < 1 && (pc <= 10 || i >= 24)) ph = 1;
+    return ph;
+  });
+}
+
+// ---------- объяснения ----------
+const GEN = { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя' };
+// Материальный итог варианта для стороны color; вариант обрывается на спокойной позиции.
+function swing(fen, pv, color) {
+  const ch = new Chess(fen); let sum = 0, quiet = 0, first = null;
+  for (let i = 0; i < Math.min(pv.length, 10); i++) {
+    let m; try { m = ch.move(uciMove(pv[i])); } catch { break; }
+    const v = gainOf(m) * (m.color === color ? 1 : -1);
+    sum += v;
+    if (v && !first) first = m;
+    if (!m.captured && !m.promotion && !m.san.includes('+')) { quiet = sum; if (i >= 5) break; }
+    else if (i === pv.length - 1 && !m.captured) quiet = sum;
+  }
+  return { v: quiet, first };
+}
+
+const BAD = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
+export const isBad = c => BAD.has(c);
+export const isSerious = c => c === 'mistake' || c === 'miss' || c === 'blunder';
+
+// Разбор одного полухода. ev[i] — оценка позиции до хода i: {cp|mate|wp, lines}.
+export function judge(mvs, ev, i, book, prevLoss, inBook, phase) {
+  const m = mvs[i], a = ev[i], b = ev[i + 1], me = m.color;
+  const top = a.lines?.[0], second = a.lines?.[1];
+  // Сыгранный ход мог уже быть оценён среди вариантов до хода: берём более высокую оценку, чтобы не ругать зря.
+  const seen = a.lines?.find(l => l.pv[0] === m.lan);
+  const wa = winFor(a, me), wb = Math.max(winFor(b, me), seen ? winFor(seen, me) : 0);
+  const isBest = !top || top.pv[0] === m.lan || m.san.endsWith('#');
+  const loss = isBest ? 0 : Math.max(0, wa - wb);
+  const name = book[epd(m.after)];
+  const r = { loss: +loss.toFixed(1), cls: '', text: '' };
+  const sign = me === 'w' ? 1 : -1;
+  const mateFor = x => x?.mate != null ? x.mate * sign : null; // >0 — мат ставим мы
+  const bestSan = top ? fig(pvSans(m.before, top.pv, 1)[0] || '') : '';
+  const pct = `шансы на победу: ${Math.round(wa)}% → ${Math.round(wb)}%`;
+
+  if (inBook && name !== undefined && loss < 10) {
+    r.cls = 'book'; r.text = name ? `Теоретический ход: ${name[1]}.` : 'Ход из дебютной теории.';
+    return r;
+  }
+  if (new Chess(m.before).moves().length === 1) { r.cls = 'forced'; r.text = 'Единственный возможный ход.'; return r; }
+
+  if (loss < 2) {
+    const secondWin = second ? winFor(second, me) : 0;
+    const mated = m.san.endsWith('#');
+    // Жертва считается бриллиантом, если она не хуже лучшего хода, позиция после неё в порядке и без неё партия не была выиграна.
+    if (!mated && wb >= 50 && (isBest ? secondWin : wa) < 95) {
+      const s = sacrifice(m, mvs[i - 1]?.before);
+      if (s && (s.net >= 2 || isBest)) {
+        r.cls = 'brilliant';
+        const mate = mateFor(b);
+        const reply = b.lines?.[0]?.pv[0] === s.uci ? pvSans(m.after, b.lines[0].pv, 4) : null;
+        r.text = `Жертва ${GEN[s.piece]} на ${s.sq}! ` + (mate > 0 ? `Соперник не спасается: мат в ${mate}.`
+          : reply?.length > 1 ? `На ${fig(s.by)} следует ${fig(reply[1])}, и позиция того стоит.` : `Брать невыгодно: после ${fig(s.by)} инициатива окупает материал.`);
+        if (!(mate > 0) && !(reply?.length > 1)) r.sac = { by: s.by, uci: s.uci, piece: s.piece, sq: s.sq };
+        return r;
+      }
+    }
+    const id = idea(m.before, m.lan, phase);
+    const prev = mvs[i - 1], recapture = prev?.captured && prev.to === m.to;
+    const freebie = m.captured && VAL[m.captured] >= 3 && see(new Chess(m.before), m.to) >= VAL[m.captured];
+    if (isBest && second && !mated && !recapture && !freebie && wa - secondWin >= 20 && wa >= 40) {
+      r.cls = 'great';
+      r.text = `Единственный ход, который держит позицию${id ? ': ' + id : ''}. Следующий по силе ${fig(pvSans(m.before, second.pv, 1)[0])} заметно хуже.`;
+      return r;
+    }
+    r.cls = isBest ? 'best' : 'excellent';
+    r.text = mated ? 'Мат!' : isBest ? (id ? `Лучший ход: ${id}.` : 'Лучший ход в позиции.') : `Почти так же хорош, как ${bestSan}.`;
+    const ma = mateFor(a), mb = mateFor(b);
+    if (!mated && ma > 0 && ma <= 5 && !(mb > 0) && b.wp == null) {
+      r.cls = 'miss'; r.theme = 'mateOut';
+      r.text = `Здесь был мат в ${ma}: ${numbered(m.before, pvSans(m.before, top.pv, ma * 2 - 1))}. Позиция всё ещё выиграна, но можно было закончить сразу.`;
+    }
+    return r;
+  }
+
+  r.cls = loss < 5 ? 'good' : loss < 10 ? 'inaccuracy' : prevLoss >= 10 && wb >= 40 ? 'miss' : loss < 20 ? 'mistake' : 'blunder';
+  if (r.cls === 'good') { const id = idea(m.before, top.pv[0], phase); r.text = `Нормальный ход. Чуть точнее ${bestSan}${id ? ': ' + id : ''}.`; return r; }
+
+  const pun = b.lines?.[0]?.pv || [], ma = mateFor(a), mb = mateFor(b);
+  // К потерям в варианте прибавляем то, что сам ход взял: это части одного размена.
+  const down = swing(m.after, pun, me).v + gainOf(m), up = swing(m.before, top.pv, me).v;
+  Object.assign(r, why({ mvs, i, phase, line: pun, best: top.pv, down, up, wa, wb, drawn: b.wp === 50,
+    mateFor: mb < 0 && !(ma < 0) ? -mb : 0, mateHad: ma > 0 && ma <= 6 ? ma : 0 }));
+  return r;
+}
+
+// Уточняет текст бриллианта: line — ответ движка на принятие жертвы.
+export function explainSac(n, fenAfter, line) {
+  const ch = new Chess(fenAfter); ch.move(uciMove(n.sac.uci));
+  const refut = pvSans(ch.fen(), line.pv, 5);
+  if (refut.length) n.text = `Жертва ${GEN[n.sac.piece]} на ${n.sac.sq}! Если соперник берёт ${fig(n.sac.by)}, то ${numbered(ch.fen(), refut)} с оценкой ${evText(line)}.`;
+  delete n.sac;
+}
+
+// ---------- точность (методика Lichess) ----------
+const moveAcc = loss => clamp(103.1668 * Math.exp(-0.04354 * loss) - 3.1669 + 1, 0, 100);
+export function accuracy(ev, notes, mvs) {
+  const w = ev.map(win), n = notes.length, size = clamp(Math.floor(n / 10), 2, 8), out = {};
+  const sd = a => { const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length); };
+  for (const c of ['w', 'b']) {
+    let sw = 0, s = 0, inv = 0, k = 0;
+    notes.forEach((q, i) => {
+      if (mvs[i].color !== c) return;
+      const from = clamp(i + 2 - size, 0, Math.max(0, w.length - size)), wt = clamp(sd(w.slice(from, from + size)), 0.5, 12), acc = moveAcc(q.loss);
+      sw += wt; s += acc * wt; inv += 1 / Math.max(acc, 1); k++;
+    });
+    out[c] = k ? +((s / sw + k / inv) / 2).toFixed(1) : null;
+  }
+  return out;
+}
+
+// Меняется, когда меняются тексты или правила оценки: старые разборы пересчитываются по сохранённым оценкам движка.
+export const VERSION = 3;
+export function refresh(g, book) {
+  const old = g.an, an = { ...finish(g, old.ev, book), preset: old.preset, mz: old.mz };
+  an.notes.forEach((n, i) => {
+    const o = old.notes[i]; if (o.hp != null) Object.assign(n, { hp: o.hp, hb: o.hb, ht: o.ht });
+    if (n.sac && o.cls === 'brilliant') { n.text = o.text; delete n.sac; }
+  });
+  g.an = an;
+}
+
+export function finish(g, ev, book) {
+  const mvs = replay(g), ph = phases(mvs), notes = [];
+  let inBook = true, opening = null;
+  mvs.forEach((m, i) => {
+    const n = judge(mvs, ev, i, book, notes[i - 1]?.loss ?? 0, inBook, ph[i]);
+    if (n.cls !== 'book') inBook = false; else opening = book[epd(m.after)] || opening;
+    n.ph = ph[i]; notes.push(n);
+  });
+  const slim = l => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), depth: l.depth, pv: l.pv.slice(0, 10) });
+  return {
+    ev: ev.map(e => ({ ...(e.wp != null ? { wp: e.wp } : e.mate != null ? { mate: e.mate } : { cp: e.cp }), lines: e.lines?.map(slim) })),
+    notes, opening, acc: accuracy(ev, notes, mvs), v: VERSION,
+  };
+}

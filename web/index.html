@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ru" data-theme="white" data-board="graphite"><head><meta charset="utf-8"><title>Chess Coach</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="lib/cg.css"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><div class="logo" role="img" aria-label="Chess Coach"><i class="fg n"></i></div>
+<nav id="nav"><button data-v="today">Сегодня</button><button data-v="library">Партии</button><button data-v="play">Играть</button><button data-v="review">Разбор</button><button data-v="train">Тактика<i id="due"></i></button><button data-v="openings">Дебюты<i id="dueop"></i></button><button data-v="endings">Эндшпили<i id="dueeg"></i></button><button data-v="progress">Прогресс</button></nav>
+<span id="job" role="status"></span>
+<button id="gear">Настройки</button>
+<button id="theme" aria-label="Сменить тему"><i class="k"></i></button>
+<div id="jobbar"></div></header>
+<main id="main"></main>
+<div id="toast" role="status"></div><div class="tip"></div><div id="dropz">Отпусти файл .pgn</div>
+<dialog id="promo"></dialog><dialog id="dlg"></dialog>
+<script type="module" src="app.js"></script></body></html>
