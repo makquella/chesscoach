@@ -31,6 +31,7 @@ export async function load() {
   return list;
 }
 export const byId = id => list?.find(p => p.id === id);
+export const all = () => list || [];
 export const fresh = r => ({ r, n: 0, ok: 0, th: {}, seen: [], h: [] });
 
 // Вес темы: базовый, плюс частота таких ошибок в партиях, плюс промахи в самих задачах.

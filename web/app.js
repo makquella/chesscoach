@@ -3,12 +3,16 @@ import { Chessground } from './lib/chessground.min.js';
 import { host, Engine } from './engine.js';
 import * as C from './core.js';
 import { cc, connect, openMonth, refresh, KIND, tcText, dayKey } from './chesscom.js';
+import { li, liConnect, liRefresh } from './lichess.js';
 import { maia, LEVELS, nearest } from './maia.js';
 import { OPENINGS } from './openings.js';
 import { ENDGAMES, GROUPS } from './endgames.js';
 import * as T from './tactics.js';
 import { sound } from './sound.js';
 import * as Tm from './time.js';
+import * as R from './repertoire.js';
+import * as Rush from './rush.js';
+import * as Backup from './backup.js';
 
 const $ = s => document.querySelector(s), main = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -25,7 +29,7 @@ const plural = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : n
 const ICO = { first: 'M3 2h3v14H3zM16 2v14L7 9z', prev: 'M14 2v14L4 9z', next: 'M4 2v14l10-7z', last: 'M12 2h3v14h-3zM2 2v14l9-7z', flip: 'M5 1l4 5H6v7H4V6H1zM13 17l-4-5h3V5h2v7h3z' };
 const ico = k => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${ICO[k]}"/></svg>`;
 
-let db = { games: [], nicks: [], ccNick: '', preset: 'normal', srs: {}, theme: 'auto', board: 'graphite', level: 'auto', device: 'gpu', play: null, auto: true, sound: true, tac: null, days: {}, plan: null, seen: null };
+let db = { games: [], nicks: [], ccNick: '', liNick: '', preset: 'normal', srs: {}, theme: 'auto', board: 'graphite', level: 'auto', device: 'gpu', play: null, auto: true, sound: true, tac: null, days: {}, plan: null, seen: null };
 let book = {}, view = 'library', queue = [], running = null;
 let cur = null;      // открытая партия
 let ply = 0;         // сколько полуходов сделано
@@ -196,7 +200,7 @@ function jobLabel() {
   $('#job').textContent = running ? `Разбираю ${running.i} из ${running.n}` + (queue.length ? `, в очереди ${queue.length}` : '') : '';
   const b = $('#jobbar'); b.classList.toggle('on', !!running); if (running) b.style.setProperty('--p', 100 * running.i / running.n + '%');
   const w = $('.ac.run'); if (w && running) w.textContent = Math.round(100 * running.i / running.n) + '%';
-  $('#due').textContent = duePuzzles().length + dueTacs().length || ''; $('#dueop').textContent = dueLines().length || ''; $('#dueeg').textContent = dueEndings().length || '';
+  $('#due').textContent = duePuzzles().length + dueTacs().length || ''; $('#dueop').textContent = dueLines().length + R.due().length || ''; $('#dueeg').textContent = dueEndings().length || '';
 }
 
 // ---------- доска ----------
@@ -487,11 +491,11 @@ function bindNick() {
   };
 }
 function renderLibrary() {
-  if (!db.ccNick && !db.games.length) {
+  if (!db.ccNick && !db.liNick && !db.games.length) {
     main.innerHTML = `<div class="hello"><div>${nickForm(true)}<p class="mut" style="max-width:46ch">Партии подтянутся сами и разложатся по дням. Пароль не нужен: chess.com отдаёт сыгранные партии открыто.</p><div class="row"><button class="lnk" id="imp">Вставить PGN</button><button class="lnk" id="free">Пустая доска</button><button class="lnk" id="sample">Пример: партия Морфи</button></div></div><aside aria-hidden="true"><i class="n"></i></aside></div>`;
     bindNick(); $('#imp').onclick = importDlg; $('#free').onclick = () => openBoard(); $('#sample').onclick = () => importText(SAMPLE); return;
   }
-  if (!db.ccNick) tab = 'all';
+  if (!db.ccNick && !db.liNick) tab = 'all';
   main.innerHTML = '<div class="lib"><aside id="cc"></aside><section id="list"></section></div>';
   drawCC(); drawList();
 }
@@ -499,7 +503,7 @@ const ccChanged = () => { if (view === 'library' && $('#cc')) { drawCC(); if (ta
 // Свежие партии разбираются сами. Первый раз берём три последние, дальше всё новое, но не больше десяти за раз.
 const autoIds = new Set();
 function autoNew() {
-  if (!db.auto || cc.error || !cc.nick || cc.nick !== db.ccNick || cc.month !== cc.months.at(-1) || !cc.cache[cc.month]) return;
+  if (!db.auto || cc.error || !(cc.nick || li.nick) || cc.nick !== db.ccNick || cc.month !== cc.months.at(-1) || !cc.cache[cc.month]) return;
   const all = Object.values(cc.cache[cc.month]).flat().sort((a, b) => b.t - a.t), first = db.seen?.nick !== cc.nick, ids = [];
   if (!all.length || (!first && +all[0].t <= db.seen.t)) return;
   for (const x of (first ? all.slice(0, 3) : all.filter(x => +x.t > db.seen.t).slice(0, 10))) {
@@ -569,7 +573,7 @@ function accCell(g) {
 function drawList(top) {
   const el = $('#list'); if (!el) return;
   const pos = top ? 0 : $('.rows')?.scrollTop || 0, idle = g => g && !g.an && !queue.includes(g.id) && running?.id !== g.id;
-  const tabs = db.ccNick ? `<div class="tabs"><button data-t="day" class="${tab === 'day' ? 'on' : ''}">По дням</button><button data-t="all" class="${tab === 'all' ? 'on' : ''}">Мои разборы, ${db.games.length}</button></div>` : '';
+  const tabs = db.ccNick || db.liNick ? `<div class="tabs"><button data-t="day" class="${tab === 'day' ? 'on' : ''}">По дням</button><button data-t="all" class="${tab === 'all' ? 'on' : ''}">Мои разборы, ${db.games.length}</button></div>` : '';
   const halt = queue.length || running ? '<button class="btn" id="halt">Остановить</button>' : '';
   let head = '', rows = '', act = null, list = [];
   if (tab === 'day') {
@@ -579,7 +583,7 @@ function drawList(top) {
     const q = { 1: 0, d: 0, 0: 0 }; for (const x of list) q[RES[x.res]]++;
     const d = new Date(cc.day.replace(/\./g, '-') + 'T12:00');
     head = `<h1>${d.toLocaleString('ru', { day: 'numeric', month: 'long' })}</h1><div class="row"><span>${d.toLocaleString('ru', { weekday: 'long' })}, ${plural(list.length, 'партия', 'партии', 'партий')}: <b>${plural(q[1], 'победа', 'победы', 'побед')}</b>, ${plural(q.d, 'ничья', 'ничьи', 'ничьих')}, ${plural(q[0], 'поражение', 'поражения', 'поражений')}</span><span class="sp"></span>${halt}${todo.length ? `<button class="btn pri" id="ad">Разобрать весь день</button>` : ''}</div>`;
-    rows = list.map((x, i) => { const g = tryParse(x); return `<div class="rwx"><button class="rw" data-x="${i}"><span class="num mut">${x.t.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</span>${scoreBox(RES[x.res])}<span class="op">${cs(x.side)}<b>${esc(x.op)}</b> <span class="mut num">${esc(x.opr)}</span></span><span class="mut">${KIND[x.kind] || ''} ${esc(tcText(x.tc))}</span>${spark(g)}${accCell(g)}</button></div>`; }).join('');
+    rows = list.map((x, i) => { const g = tryParse(x); return `<div class="rwx"><button class="rw" data-x="${i}"><span class="num mut">${x.t.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</span>${scoreBox(RES[x.res])}<span class="op">${cs(x.side)}<b>${esc(x.op)}</b> <span class="mut num">${esc(x.opr)}</span></span><span class="mut">${x.src === 'li' ? 'Lichess, ' : ''}${KIND[x.kind] || ''} ${esc(tcText(x.tc))}</span>${spark(g)}${accCell(g)}</button></div>`; }).join('');
     act = () => { enqueue(todo.map(x => ccAdd(x).id)); drawList(); };
   } else {
     list = [...db.games].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.added - a.added);
@@ -620,9 +624,11 @@ function settings() {
   <div><h3>Глубина разбора, секунд на ход</h3><div class="opt">${Object.entries(PRESETS).map(([k, [n, ms]]) => opt('pr', k, `${n}, ${String(ms / 1000).replace('.', ',')}`)).join('')}</div></div>
   <div><h3>Maia считает на</h3><div class="opt">${opt('dv', 'gpu', 'Видеокарте')}${opt('dv', 'cpu', 'Процессоре')}</div></div>
   <div><h3>С какими игроками тебя сравнивать</h3><select id="lvl"><option value="auto">По рейтингу из партии</option>${LEVELS.map(l => `<option ${db.level == l ? 'selected' : ''}>${l}</option>`).join('')}</select><p class="mut" style="margin-top:6px">Maia училась на партиях Lichess, там рейтинг обычно выше, чем на chess.com. Если сравнение не похоже на правду, выбери уровень сам.</p></div>
-  <div><h3>Новые партии с chess.com</h3><div class="opt">${opt('au', true, 'Разбирать сразу')}${opt('au', false, 'Только вручную')}</div></div>
+  <div><h3>Новые партии с chess.com${db.liNick ? ' и Lichess' : ''}</h3><div class="opt">${opt('au', true, 'Разбирать сразу')}${opt('au', false, 'Только вручную')}</div></div>
   <div><h3>Звуки доски</h3><div class="opt">${opt('sn', true, 'Включены')}${opt('sn', false, 'Выключены')}</div></div>
-  <div><h3>Мои ники через запятую</h3><input type="text" id="nicks" value="${esc(db.nicks.join(', '))}" spellcheck="false"><p class="mut" style="margin-top:6px">По ним программа понимает, где твои ходы.</p></div></div>
+  <div><h3>Ник на Lichess</h3><input type="text" id="linick" value="${esc(db.liNick || '')}" placeholder="Необязательно" autocomplete="off" spellcheck="false"><p class="mut" style="margin-top:6px">${li.error ? esc(li.error) : 'Партии за два месяца лягут в тот же календарь, что и chess.com.'}</p></div>
+  <div><h3>Мои ники через запятую</h3><input type="text" id="nicks" value="${esc(db.nicks.join(', '))}" spellcheck="false"><p class="mut" style="margin-top:6px">По ним программа понимает, где твои ходы.</p></div>
+  ${Backup.section()}</div>
   <div class="row"><button class="btn pri" id="cl">Готово</button><span class="sp"></span><button class="lnk" id="ab">О программе и лицензии</button></div>`);
   const again = () => { save(); settings(); };
   d.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { db.theme = b.dataset.th; applyTheme(true); again(); });
@@ -632,8 +638,25 @@ function settings() {
   d.querySelectorAll('[data-au]').forEach(b => b.onclick = () => { db.auto = b.dataset.au === 'true'; again(); if (db.auto) { autoNew(); autoResume(); } });
   d.querySelectorAll('[data-sn]').forEach(b => b.onclick = () => { sound.on = db.sound = b.dataset.sn === 'true'; again(); sound.play('move'); });
   $('#lvl').onchange = e => { db.level = e.target.value; save(); backfill(cur?.free ? null : cur); };
+  $('#linick').onchange = e => {
+    const n = e.target.value.trim();
+    if (n && !/^[\w-]{2,30}$/.test(n)) return toast('Ник на Lichess: от 2 до 30 латинских букв, цифр, _ и -');
+    db.liNick = n; save();
+    liConnect(n, ccChanged).then(() => { // ник запоминаем, только если такой игрок нашёлся
+      if (li.error) return toast(li.error);
+      if (view === 'library' && !$('#cc')) renderLibrary();
+      if (!n || li.nick !== n || db.nicks.some(x => x.toLowerCase() === n.toLowerCase())) return;
+      db.nicks.push(n); for (const g of db.games) g.hero ??= heroOf(g); save(); jobLabel();
+      if ($('#nicks')) $('#nicks').value = db.nicks.join(', ');
+    });
+  };
   $('#nicks').onchange = e => { db.nicks = e.target.value.split(',').map(s => s.trim()).filter(Boolean); for (const g of db.games) g.hero = heroOf(g) ?? g.hero; save(); jobLabel(); if (view !== 'train') render(); };
   $('#cl').onclick = () => d.close(); $('#ab').onclick = about;
+  Backup.bind(d, { db: () => db, load: inc => { // копия заменяет всё; открытая партия могла исчезнуть, поэтому уходим с разбора
+    const nick = db.ccNick; db = Backup.apply(db, inc); queue = []; save(); applyTheme(); maia.use(db.device); sound.on = db.sound;
+    d.close(); go(view === 'review' ? 'library' : view); toast('Данные загружены из резервной копии');
+    if (db.ccNick && db.ccNick !== nick) connect(db.ccNick, ccChanged);
+  } });
 }
 $('#gear').onclick = settings;
 function about() {
@@ -641,7 +664,7 @@ function about() {
   const load = async () => { $('#lt').textContent = await (await fetch('licenses/' + $('#lic').value + '.txt')).text(); };
   $('#lic').onchange = load; $('#cl').onclick = () => d.close(); load();
 }
-const poll = () => { if (document.visibilityState === 'visible') refresh(ccChanged); };
+const poll = () => { if (document.visibilityState === 'visible') { refresh(ccChanged); liRefresh(ccChanged); } };
 setInterval(poll, 5 * 60e3);
 let lastPoll = 0; addEventListener('focus', () => { if (Date.now() - lastPoll > 60e3) { lastPoll = Date.now(); poll(); } });
 
@@ -763,13 +786,13 @@ function renderTrain() {
   const st = tac(), own = ownThemes(), all = puzzles().length, due = duePuzzles().length, rep = dueTacs().length, top = needed().slice(0, 4), rest = Object.keys(T.KINDS).filter(k => !top.includes(k));
   const card = k => { const [n, ok] = st.th[k] || [0, 0], m = T.ownCount(own, k); return `<button class="egc" data-k="${k}"><span class="mini"></span><b>${T.KINDS[k].name}</b><span class="egg2">${[top.includes(k) && plural(m, 'ошибка', 'ошибки', 'ошибок') + ' в партиях', n ? `решено ${ok} из ${n}` : top.includes(k) ? '' : 'ещё не решал'].filter(Boolean).join(', ')}</span></button>`; };
   const X = i => 100 * i / Math.max(1, st.h.length - 1), lo = Math.min(...st.h), hi = Math.max(...st.h);
-  main.innerHTML = `<div class="egs"><div class="oph"><div><h1>Тактика</h1><p>${top.length ? 'Задачи подобраны под твой уровень. Чаще других попадаются темы, на которых ты ошибаешься в партиях.' : 'Задачи подобраны под твой уровень. Когда разберёшь свои партии, программа начнёт чаще давать темы, на которых ты ошибаешься.'}</p></div><button class="btn pri" id="solve">Решать</button></div>
+  main.innerHTML = `<div class="egs"><div class="oph"><div><h1>Тактика</h1><p>${top.length ? 'Задачи подобраны под твой уровень. Чаще других попадаются темы, на которых ты ошибаешься в партиях.' : 'Задачи подобраны под твой уровень. Когда разберёшь свои партии, программа начнёт чаще давать темы, на которых ты ошибаешься.'}</p></div><div class="row"><button class="btn" id="rush">На скорость</button><button class="btn pri" id="solve">Решать</button></div></div>
   <section class="duo"><div><b>${st.r}</b><h3>Твой рейтинг в задачах</h3><p class="mut">${st.n ? `С первой попытки решено ${st.ok} из ${st.n}.` : 'Это начальная оценка. Первые задачи быстро её уточнят.'}${rep ? ` ${plural(rep, 'задача ждёт', 'задачи ждут', 'задач ждут')} повторения.` : ''}</p>${st.h.length > 4 ? `<svg class="rline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${st.h.map((v, i) => X(i) + ',' + (hi > lo ? 96 - 92 * (v - lo) / (hi - lo) : 50)).join(' ')}"/></svg>` : ''}</div>
   <div><b>${due}</b><h3>${due % 10 === 1 && due % 100 !== 11 ? 'Своя ошибка ждёт' : 'Своих ошибок ждут'} исправления</h3><p class="mut">${all ? 'Позиции из твоих партий, где был ход лучше.' : 'Разбери свою партию, и здесь появятся позиции, где был ход лучше.'}</p>${due ? '<button class="btn" id="mist">Исправить</button>' : ''}</div></section>
   ${top.length ? `<section class="inv"><h2>Тебе нужнее всего</h2><div class="egg">${top.map(card).join('')}</div></section>` : ''}
   <section><h2>${top.length ? 'Остальные темы' : 'Темы'}</h2><div class="egg">${rest.map(card).join('')}</div></section></div>`;
   main.querySelectorAll('[data-k]').forEach(b => { example(b.firstChild, b.dataset.k); b.onclick = () => startTac(b.dataset.k); });
-  $('#solve').onclick = () => startTac(); if ($('#mist')) $('#mist').onclick = () => renderMist();
+  $('#solve').onclick = () => startTac(); $('#rush').onclick = () => Rush.open(); if ($('#mist')) $('#mist').onclick = () => renderMist();
 }
 function startTac(only) { main.scrollTop = 0; run = { only, log: [] }; nextTac(); }
 function nextTac() {
@@ -978,7 +1001,7 @@ function renderOpList() {
     <span class="sq" role="img" aria-label="Выучено ${c.lines.filter((l, k) => db.srs[opKey(c, k)]?.box).length} из ${c.lines.length}">${c.lines.map((l, k) => `<i class="${opState(c, k)}"></i>`).join('')}</span>${s.n ? `<small>${plural(s.n, 'партия', 'партии', 'партий')}, ${Math.round(100 * s.s / s.n)}% очков</small>` : ''}</span></button>`; };
   main.innerHTML = `<div class="ops"><div class="oph"><div><h1>Дебюты</h1><p>${weak ? `Больше всего очков уходит здесь: ${esc(weak.name)}, ${plural(s.n, 'партия', 'партии', 'партий')}, ${Math.round(100 * s.s / s.n)}% очков. Начни с этого дебюта.` : 'Выбери один дебют за белых и пару за чёрных: ответ на e4 и ответ на d4. Этого хватит надолго.'}</p></div>
   ${due.length ? `<button class="btn pri" id="rep">Повторить ${plural(due.length, 'вариант', 'варианта', 'вариантов')}</button>` : weak ? '<button class="btn pri" id="weak">Учить</button>' : ''}</div>
-  ${[['w', 'Белыми'], ['b', 'Чёрными']].map(([c, t]) => `<section class="half ${c}"><h2>${t}</h2>${COURSES.filter(x => x.side === c).map(row).join('')}</section>`).join('')}</div>`;
+  ${[['w', 'Белыми'], ['b', 'Чёрными']].map(([c, t]) => `<section class="half ${c}"><h2>${t}</h2>${COURSES.filter(x => x.side === c).map(row).join('')}</section>`).join('')}${R.section()}</div>`;
   main.querySelectorAll('.oprow').forEach(b => {
     const c = COURSES.find(c => c.id === b.dataset.c), L = lineMv(c.lines[0]);
     Chessground(b.firstChild, { fen: L.at(-1).after, orientation: col(c.side), viewOnly: true, coordinates: false, animation: { enabled: false } });
@@ -986,7 +1009,11 @@ function renderOpList() {
   });
   if ($('#rep')) $('#rep').onclick = () => startLine(due[0].c, due[0].k, true, due.slice(1));
   if ($('#weak')) $('#weak').onclick = () => { opn = weak; main.scrollTop = 0; renderOpenings(); };
+  R.bind(main);
 }
+// Репертуар из своих партий живёт в repertoire.js: передаём ему помощники отсюда.
+R.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, engine, sleep, openGame, back: () => { les = opn = null; main.scrollTop = 0; renderOpenings(); }, INTERVAL, DAY,
+  mini: (el, fen, side, last, shapes) => Chessground(el, { fen, orientation: col(side), viewOnly: true, coordinates: false, animation: { enabled: false }, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : undefined, drawable: { enabled: false, brushes: BRUSH, autoShapes: shapes } }) });
 const lost = s => s.n - s.s;
 // Как часто живые игроки твоего уровня выбирают каждый вариант: перемножаем вероятности ответов соперника до развилки.
 async function opOdds(c) {
@@ -1391,12 +1418,13 @@ function playToGame(result) {
 // ---------- запуск ----------
 function render() { ({ today: renderToday, library: renderLibrary, play: renderPlay, openings: renderOpenings, endings: renderEndings, review: renderReview, train: renderTrain, progress: renderProgress })[view](); }
 function go(v) {
-  view = v; stopLive(); clockStop(); tr = run = les = opn = eg = flow = null; demoId++; $('.tip').style.display = 'none';
+  view = v; stopLive(); clockStop(); tr = run = les = opn = eg = flow = null; Rush.stop(); demoId++; $('.tip').style.display = 'none';
   if (byMouse) main.focus({ preventScroll: true });
   document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   main.scrollTop = 0; render(); jobLabel();
 }
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.v));
+Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark, go, openBoard, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, sound, ico, cs });
 host.on('env', n => engine.start(+n));
 host.on('data', async s => {
   try { db = { ...db, ...JSON.parse(s) }; } catch { toast('Файл данных повреждён, начинаю с пустой базы'); }
@@ -1404,6 +1432,7 @@ host.on('data', async s => {
   await Promise.all([fetch('book.json').then(r => r.json()).then(b => { book = b; }), T.load()].map(p => p.catch(e => console.error(e))));
   go(db.ccNick || db.games.some(g => g.an) ? 'today' : 'library'); window.ready = true; lastPoll = Date.now();
   if (db.ccNick) connect(db.ccNick, ccChanged);
+  if (db.liNick) liConnect(db.liNick, ccChanged);
   autoResume(); backfill();
 });
 host.send('hello');
