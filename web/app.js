@@ -4,7 +4,9 @@ import { host, Engine } from './engine.js';
 import * as C from './core.js';
 import { cc, connect, openMonth, refresh, KIND, tcText, dayKey } from './chesscom.js';
 import { li, liConnect, liRefresh } from './lichess.js';
-import { maia, LEVELS, nearest } from './maia.js';
+import { maia, LEVELS, nearest, BROWSER } from './maia.js';
+// В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
+const FOE = BROWSER ? 'Stockfish' : 'Maia';
 import { OPENINGS } from './openings.js';
 import { ENDGAMES, GROUPS } from './endgames.js';
 import * as T from './tactics.js';
@@ -619,11 +621,11 @@ addEventListener('drop', e => { dz(false); if (e.dataTransfer.files.length) { e.
 
 function settings() {
   const opt = (k, v, t, extra = '') => `<button data-${k}="${v}" class="${db[{ th: 'theme', bd: 'board', pr: 'preset', dv: 'device', au: 'auto', sn: 'sound' }[k]] === v ? 'on' : ''}" ${extra}>${t}</button>`;
-  const d = dialog(`<h2>Настройки</h2><div class="set"><div><h3>Тема</h3><div class="opt">${opt('th', 'white', 'Белые')}${opt('th', 'black', 'Чёрные')}${opt('th', 'auto', 'Как в Windows')}</div></div>
+  const d = dialog(`<h2>Настройки</h2><div class="set"><div><h3>Тема</h3><div class="opt">${opt('th', 'white', 'Белые')}${opt('th', 'black', 'Чёрные')}${opt('th', 'auto', BROWSER ? 'Как в системе' : 'Как в Windows')}</div></div>
   <div><h3>Доска</h3><div class="opt bd">${Object.entries(BOARDS).map(([k, n]) => opt('bd', k, '', `data-board="${k}" aria-label="${n}" title="${n}"`)).join('')}</div></div>
   <div><h3>Глубина разбора, секунд на ход</h3><div class="opt">${Object.entries(PRESETS).map(([k, [n, ms]]) => opt('pr', k, `${n}, ${String(ms / 1000).replace('.', ',')}`)).join('')}</div></div>
-  <div><h3>Maia считает на</h3><div class="opt">${opt('dv', 'gpu', 'Видеокарте')}${opt('dv', 'cpu', 'Процессоре')}</div></div>
-  <div><h3>С какими игроками тебя сравнивать</h3><select id="lvl"><option value="auto">По рейтингу из партии</option>${LEVELS.map(l => `<option ${db.level == l ? 'selected' : ''}>${l}</option>`).join('')}</select><p class="mut" style="margin-top:6px">Maia училась на партиях Lichess, там рейтинг обычно выше, чем на chess.com. Если сравнение не похоже на правду, выбери уровень сам.</p></div>
+  ${BROWSER ? '' : `<div><h3>Maia считает на</h3><div class="opt">${opt('dv', 'gpu', 'Видеокарте')}${opt('dv', 'cpu', 'Процессоре')}</div></div>
+  <div><h3>С какими игроками тебя сравнивать</h3><select id="lvl"><option value="auto">По рейтингу из партии</option>${LEVELS.map(l => `<option ${db.level == l ? 'selected' : ''}>${l}</option>`).join('')}</select><p class="mut" style="margin-top:6px">Maia училась на партиях Lichess, там рейтинг обычно выше, чем на chess.com. Если сравнение не похоже на правду, выбери уровень сам.</p></div>`}
   <div><h3>Новые партии с chess.com${db.liNick ? ' и Lichess' : ''}</h3><div class="opt">${opt('au', true, 'Разбирать сразу')}${opt('au', false, 'Только вручную')}</div></div>
   <div><h3>Звуки доски</h3><div class="opt">${opt('sn', true, 'Включены')}${opt('sn', false, 'Выключены')}</div></div>
   <div><h3>Ник на Lichess</h3><input type="text" id="linick" value="${esc(db.liNick || '')}" placeholder="Необязательно" autocomplete="off" spellcheck="false"><p class="mut" style="margin-top:6px">${li.error ? esc(li.error) : 'Партии за два месяца лягут в тот же календарь, что и chess.com.'}</p></div>
@@ -661,7 +663,7 @@ function settings() {
 }
 $('#gear').onclick = settings;
 function about() {
-  const d = dialog(`<h2>Chess Coach</h2><p>Движок Stockfish 19 и доска chessground, GPL-3.0. Нейросети Maia, CSSLab, и движок Lc0, GPL-3.0. ONNX Runtime и mimalloc, MIT. Фигуры mpchess, Maxime Chupin, GPL-3.0. Правила chess.js, BSD-2. Дебюты lichess-org/chess-openings и задачи из открытой базы Lichess, CC0. Звуки доски: 344 Audio, набор Sonniss GDC 2023. Шрифты Unbounded и Golos Text, OFL. Окно Microsoft WebView2.</p><p class="mut" style="margin:10px 0">Из-за GPL: если будешь раздавать программу другим, прикладывай её исходный код.</p><p class="mut">Данные хранятся в папке ChessCoach твоего профиля Windows.</p><h3>Тексты лицензий</h3><select id="lic">${['stockfish-GPL3', 'lc0-GPL3', 'maia-GPL3', 'onnxruntime-MIT', 'mimalloc-MIT', 'chessground-GPL3', 'chess.js', 'unbounded-OFL', 'golos-text-OFL', 'webview2', 'sonniss-GDC'].map(x => `<option>${x}</option>`).join('')}</select><pre id="lt"></pre><div class="row"><button class="btn pri" id="cl">Закрыть</button></div>`);
+  const d = dialog(`<h2>Chess Coach</h2><p>Движок Stockfish 19 и доска chessground, GPL-3.0. Нейросети Maia, CSSLab, и движок Lc0, GPL-3.0. ONNX Runtime и mimalloc, MIT. Фигуры mpchess, Maxime Chupin, GPL-3.0. Правила chess.js, BSD-2. Дебюты lichess-org/chess-openings и задачи из открытой базы Lichess, CC0. Звуки доски: 344 Audio, набор Sonniss GDC 2023. Шрифты Unbounded и Golos Text, OFL. Окно Microsoft WebView2.</p><p class="mut" style="margin:10px 0">Из-за GPL: если будешь раздавать программу другим, прикладывай её исходный код.</p><p class="mut">${BROWSER ? 'Данные хранятся в этом браузере. Сохраняй резервную копию в настройках.' : 'Данные хранятся в папке ChessCoach твоего профиля Windows.'}</p><h3>Тексты лицензий</h3><select id="lic">${['stockfish-GPL3', 'lc0-GPL3', 'maia-GPL3', 'onnxruntime-MIT', 'mimalloc-MIT', 'chessground-GPL3', 'chess.js', 'unbounded-OFL', 'golos-text-OFL', 'webview2', 'sonniss-GDC'].map(x => `<option>${x}</option>`).join('')}</select><pre id="lt"></pre><div class="row"><button class="btn pri" id="cl">Закрыть</button></div>`);
   const load = async () => { $('#lt').textContent = await (await fetch('licenses/' + $('#lic').value + '.txt')).text(); };
   $('#lic').onchange = load; $('#cl').onclick = () => d.close(); load();
 }
@@ -912,7 +914,7 @@ function renderToday() {
   const left = items.filter(x => did(x.k) < need(x.k)), next = left[0], any = items.some(x => did(x.k)), min = left.reduce((s, x) => s + Math.ceil(x.min * (1 - did(x.k) / need(x.k))), 0);
   const fresh = db.games.filter(g => g.fresh && g.an && g.hero).slice(0, 4), wait = db.games.filter(g => g.fresh && !g.an).length, days = streak(), wd = (new Date().getDay() + 6) % 7;
   const cells = Array.from({ length: 14 }, (_, i) => { const n = 7 + wd - i, d = dayAgo(n); return n < 0 ? `<i class="${i % 2 ? 'k' : ''} no"></i>` : `<i class="${i % 2 ? 'k' : ''} ${trained(d) ? 'on' : ''}" title="${d.split('.').reverse().join('.')}${trained(d) ? ', тренировался' : ''}"></i>`; }).join('');
-  main.innerHTML = `<div class="tdy"><div class="tdl"><div class="oph"><div><h1>Сегодня</h1><p>${!next ? 'План выполнен. Теперь самое время сыграть партию.' : `${new Date().toLocaleString('ru', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, x => x.toUpperCase())}. ${any ? 'Осталось' : 'Это займёт'} примерно ${plural(min, 'минуту', 'минуты', 'минут')}.`}</p></div><button class="btn pri" id="st">${!next ? 'Сыграть с Maia' : any ? 'Продолжить' : 'Начать'}</button></div>
+  main.innerHTML = `<div class="tdy"><div class="tdl"><div class="oph"><div><h1>Сегодня</h1><p>${!next ? 'План выполнен. Теперь самое время сыграть партию.' : `${new Date().toLocaleString('ru', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, x => x.toUpperCase())}. ${any ? 'Осталось' : 'Это займёт'} примерно ${plural(min, 'минуту', 'минуты', 'минут')}.`}</p></div><button class="btn pri" id="st">${!next ? 'Сыграть с ' + FOE : any ? 'Продолжить' : 'Начать'}</button></div>
   ${items.map(x => { const n = need(x.k), d = Math.min(n, did(x.k)); return `<button class="oprow tdr ${x === next ? 'now' : d >= n ? 'fin' : ''}" data-p="${x.k}"><span class="mini"></span><span class="ot"><b>${esc(x.name)}</b><span class="mv1">${rich(C.fig(x.sub))}</span><span class="sq" role="img" aria-label="Сделано ${d} из ${n}">${Array.from({ length: n }, (_, i) => `<i class="${i < d ? 'known' : ''}"></i>`).join('')}</span></span><span class="tm">${d >= n ? 'Готово' : x.min + ' мин'}</span></button>`; }).join('')}</div>
   <aside><div class="stk">${days ? `<b class="huge">${days}</b>` : ''}<h3>${!days ? 'Первая тренировка начнёт серию дней' : days % 10 === 1 && days % 100 !== 11 ? 'день подряд' : days % 10 >= 2 && days % 10 <= 4 && (days % 100 < 12 || days % 100 > 14) ? 'дня подряд' : 'дней подряд'}</h3><div class="wks" role="img" aria-label="Тренировки за две недели">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map(d => `<span>${d}</span>`).join('')}${cells}</div></div>
   ${fresh.length || wait ? `<div class="frs"><h2>Новые партии</h2>${wait ? `<p class="mut">${running && autoIds.has(running.id) ? 'Разбираю' : 'Ждут разбора'}: ${plural(wait, 'партия', 'партии', 'партий')}.</p>` : ''}${fresh.map((g, i) => { const b = turning(g), m = b >= 0 && C.replay(g)[b]; return `<button data-f="${i}">${scoreBox(score(g))}<span><b>${esc(g.hero === 'w' ? g.black : g.white)}</b><span>${m ? `Решил ход ${rich(C.numbered(m.before, [m.san]))}: минус ${Math.round(g.an.notes[b].loss)}% шансов` : 'Без серьёзных ошибок'}</span></span><em>${g.an.acc[g.hero] ?? '–'}</em></button>`; }).join('')}</div>` : ''}</aside></div>`;
@@ -1043,7 +1045,7 @@ function renderCourse() {
   main.innerHTML = `<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl"><button id="back" class="bk">${ico('prev')}Все дебюты</button><span class="sp"></span>${cs(c.side)}<span>за ${c.side === 'w' ? 'белых' : 'чёрных'}</span></div>
   <div class="slab tall inv" id="coach"><h1 class="onm">${esc(c.name)}</h1><div class="tx"><p>${rich(C.fig(c.plan))}</p></div></div>
   <div class="task ol"><div class="olh mut"><span>Варианты</span><span id="oddsh"></span></div>${c.lines.map((l, k) => { const s = opState(c, k), r = db.srs[opKey(c, k)]; return `<button class="olr" data-k="${k}"><i class="${s}"></i><b>${esc(l.name)}</b><span class="mut">${{ new: '', due: 'пора повторить', known: inDays(r?.due), wait: 'скоро повтор' }[s]}</span><em class="num"></em></button>`; }).join('')}</div>
-  <div class="acts" id="acts"><button id="prac">Сыграть с Maia</button>${nx == null ? '' : `<button class="pri" id="learn">${opState(c, nx) === 'due' ? 'Повторить' : 'Учить'}</button>`}</div></section></div>`;
+  <div class="acts" id="acts"><button id="prac">Сыграть с ${FOE}</button>${nx == null ? '' : `<button class="pri" id="learn">${opState(c, nx) === 'due' ? 'Повторить' : 'Учить'}</button>`}</div></section></div>`;
   cg = makeBoard($('#board'), () => {}); show(0);
   $('#back').onclick = () => { opn = null; renderOpenings(); };
   main.querySelectorAll('.olr').forEach(b => { const k = +b.dataset.k; b.onmouseenter = b.onfocus = () => show(k); b.onclick = () => startLine(c, k, opState(c, k) !== 'new'); });
@@ -1114,7 +1116,7 @@ function endLine() {
     db.srs[key] = { box, due: Date.now() + (s.errs ? 6e5 : INTERVAL[box] * DAY) }; mark('o'); jobLabel();
     const q = s.queue[0], nk = q ? q.k : nextLine(s.c), nc = q ? q.c : s.c;
     slab({ cls: s.errs ? undefined : 'win', big: s.errs ? 'Почти' : 'Выучено', label: s.errs ? `Не сразу: ${plural(s.errs, 'ход', 'хода', 'ходов')}` : 'Ни одной ошибки', text: `<p>${s.errs ? 'Пройди вариант ещё раз, пока он свежий в памяти.' : 'Повторим через ' + plural(INTERVAL[box], 'день', 'дня', 'дней') + '. А пока можешь доиграть эту позицию с Maia.'}</p>` });
-    a.innerHTML = `<button id="prac">Доиграть с Maia</button>${s.errs ? '<button class="pri" id="nx">Ещё раз</button>' : nk != null ? '<button class="pri" id="nx">Следующий вариант</button>' : '<button class="pri" id="nx">К дебюту</button>'}`;
+    a.innerHTML = `<button id="prac">Доиграть с ${FOE}</button>${s.errs ? '<button class="pri" id="nx">Ещё раз</button>' : nk != null ? '<button class="pri" id="nx">Следующий вариант</button>' : '<button class="pri" id="nx">К дебюту</button>'}`;
     $('#prac').onclick = e => practice(e.currentTarget, s.c, s.L.map(m => m.lan));
     if (planned('o')) { if (s.errs) { $('#prac').id = 'pl'; $('#pl').textContent = 'К плану'; $('#pl').onclick = () => go('today'); } else $('#nx').textContent = 'К плану'; }
     $('#nx').onclick = () => s.errs ? startLine(s.c, s.k, true, s.queue) : planned('o') ? go('today') : nk != null ? startLine(nc, nk, opState(nc, nk) !== 'new', s.queue.slice(1)) : $('#back').click();
@@ -1324,7 +1326,7 @@ function renderPlay() {
   if (!db.play) return renderSetup();
   const P = db.play, foe = P.side === 'w' ? 'b' : 'w', me = db.ccNick || db.nicks[0] || 'Ты';
   const ck = c => P.tc ? `<span class="sp"></span><span class="ck num" id="ck-${c}"></span>` : '';
-  main.innerHTML = `<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl">${cs(foe)}<b class="nm">Maia</b><span class="mut num">${P.level}</span>${ck(foe)}</div>
+  main.innerHTML = `<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl">${cs(foe)}<b class="nm">${FOE}</b><span class="mut num">${P.level}</span>${ck(foe)}</div>
   <div class="slab" id="coach" aria-live="polite"></div><div class="low"><div id="moves"></div></div><div class="acts" id="acts"></div><div class="pl">${cs(P.side)}<b class="nm">${esc(me)}</b>${ck(P.side)}</div></section></div>`;
   cg = makeBoard($('#board'), async (from, to) => {
     const m = await promoIfNeeded(playPos().fen(), from, to);
@@ -1336,7 +1338,7 @@ function renderPlay() {
 }
 function renderSetup() {
   setup.level ||= heroLevel();
-  main.innerHTML = `<div class="hello vs"><div><div><h1>Сыграй с Maia</h1><p>Эта нейросеть училась на партиях живых людей. Она играет и ошибается как они, а не как компьютер.</p></div>
+  main.innerHTML = `<div class="hello vs"><div><div><h1>Сыграй с ${FOE}</h1><p>${BROWSER ? 'В веб-версии вместо Maia играет Stockfish, ослабленный под выбранный уровень: чем ниже уровень, тем чаще он берёт не лучший ход.' : 'Эта нейросеть училась на партиях живых людей. Она играет и ошибается как они, а не как компьютер.'}</p></div>
   <div><h3>Уровень</h3><div class="lvls">${LEVELS.map(l => `<button data-l="${l}" class="${l === setup.level ? 'on' : ''}">${l}</button>`).join('')}</div></div>
   <div><h3>Твой цвет</h3><div class="opt">${[['w', 'Белые'], ['b', 'Чёрные'], ['r', 'Случайно']].map(([v, t]) => `<button data-s="${v}" class="${v === setup.side ? 'on' : ''}">${t}</button>`).join('')}</div></div>
   <div><h3>Часы</h3><div class="opt">${CLOCKS.map(([v, t]) => `<button data-tc="${v}" class="${v === setup.tc ? 'on' : ''}">${t}</button>`).join('')}</div></div>
@@ -1355,7 +1357,7 @@ function playResult(ch) {
   const P = db.play;
   if (P.resigned) return { r: P.side === 'w' ? '0-1' : '1-0', big: 'Поражение', why: 'Ты сдался' };
   if (P.flag) {
-    const whose = P.flag === P.side ? 'Твоё время вышло' : 'У Maia вышло время';
+    const whose = P.flag === P.side ? 'Твоё время вышло' : `У ${FOE} вышло время`;
     if (ch.board().flat().filter(p => p && p.color !== P.flag).length === 1) return { r: '1/2-1/2', big: 'Ничья', why: whose + ', но матовать нечем' };
     return { r: P.flag === 'w' ? '0-1' : '1-0', big: P.flag === P.side ? 'Поражение' : 'Победа', why: whose };
   }
@@ -1371,8 +1373,8 @@ function drawPlay() {
   if (P.tc) { if (end) clockStop(); else if (h.length) clockRun(P, ch.turn()); drawClocks(P); }
   if (end && !P.over) { P.over = true; save(); if (!ch.isCheckmate()) sound.play('end'); }
   if (end) slab({ inv: true, big: end.big, label: end.why });
-  else if (!last) slab({ big: mine ? 'Твой ход' : 'Ходит Maia', label: P.side === 'w' ? 'Ты играешь белыми' : 'Ты играешь чёрными' });
-  else { const t = theory(P, h, ch); slab({ inv: mine, big: san, label: mine ? (ch.inCheck() ? 'Тебе шах, твой ход' : 'Maia сходила, твой ход') : 'Maia думает', text: t ? `<p>${t}</p>` : '' }); }
+  else if (!last) slab({ big: mine ? 'Твой ход' : `Ходит ${FOE}`, label: P.side === 'w' ? 'Ты играешь белыми' : 'Ты играешь чёрными' });
+  else { const t = theory(P, h, ch); slab({ inv: mine, big: san, label: mine ? (ch.inCheck() ? 'Тебе шах, твой ход' : BROWSER ? 'Соперник сходил, твой ход' : 'Maia сходила, твой ход') : BROWSER ? 'Соперник думает' : 'Maia думает', text: t ? `<p>${t}</p>` : '' }); }
   const el = $('#moves');
   el.innerHTML = h.map((m, i) => (i % 2 ? '' : `<span class="no num">${(i >> 1) + 1}</span>`) + `<span class="mv ${i === h.length - 1 ? 'on' : ''}"><span>${rich(C.fig(m.san))}</span></span>`).join('');
   el.scrollTop = el.scrollHeight;
@@ -1388,7 +1390,7 @@ function drawPlay() {
 async function maiaMove(P) {
   if (thinking?.P === P && thinking.n === P.moves.length) return;
   const me = thinking = { P, n: P.moves.length }, wait = sleep(pace(P));
-  const p = await maia.policy(P.level, `fen ${DEFAULT_POSITION}` + (P.moves.length ? ' moves ' + P.moves.join(' ') : ''));
+  const pos = `fen ${DEFAULT_POSITION}` + (P.moves.length ? ' moves ' + P.moves.join(' ') : ''), p = BROWSER ? await weakMove(pos, P.level) : await maia.policy(P.level, pos);
   await wait;
   if (thinking !== me || db.play !== P || P.resigned) return;
   thinking = null;
@@ -1398,6 +1400,15 @@ async function maiaMove(P) {
   let r = Math.random() * c.reduce((s, x) => s + x[1], 0); const u = (c.find(x => (r -= x[1]) <= 0) || c[0])[0];
   played(P, u); if (view === 'play') drawPlay();
 }
+// Веб-версия: Maia нет, играет Stockfish. Берёт один из пяти лучших ходов: чем ниже уровень, тем охотнее не самый сильный.
+// Ответ в том же виде, что у Maia: [[ход, вес], …].
+async function weakMove(pos, level) {
+  const me = playPos().turn();
+  const r = await engine.search({ pos, turn: me, movetime: 250, multipv: 5, live: true }).promise; // вперёд очереди фонового разбора
+  if (!r?.length) return null;
+  const best = C.winFor(r[0], me), t = 2 + (1900 - level) / 60; // «температура» в процентах шансов
+  return r.filter(l => l.pv?.[0]).map(l => [l.pv[0], 100 * Math.exp((C.winFor(l, me) - best) / t)]);
+}
 // Сколько Maia думает: с часами она, как человек, тратит долю остатка и ускоряется, когда времени мало.
 function pace(P) {
   if (!P.tc) return 500 + Math.random() * 900;
@@ -1405,8 +1416,8 @@ function pace(P) {
   return Math.min(left * .3, Math.max(250, share * (.3 + 1.5 * Math.random() ** 2)), 14e3);
 }
 function playToGame(result) {
-  const P = db.play, ch = playPos(), me = db.ccNick || db.nicks[0] || 'Я', d = new Date(P.at), foe = 'Maia';
-  for (const [k, v] of Object.entries({ Event: 'Игра с Maia', White: P.side === 'w' ? me : foe, Black: P.side === 'w' ? foe : me, Date: dayKey(d), UTCTime: d.toISOString().slice(11, 19), [P.side === 'w' ? 'BlackElo' : 'WhiteElo']: String(P.level), Result: result })) ch.setHeader(k, v);
+  const P = db.play, ch = playPos(), me = db.ccNick || db.nicks[0] || 'Я', d = new Date(P.at), foe = FOE;
+  for (const [k, v] of Object.entries({ Event: 'Игра с ' + FOE, White: P.side === 'w' ? me : foe, Black: P.side === 'w' ? foe : me, Date: dayKey(d), UTCTime: d.toISOString().slice(11, 19), [P.side === 'w' ? 'BlackElo' : 'WhiteElo']: String(P.level), Result: result })) ch.setHeader(k, v);
   if (P.tc) {
     ch.setHeader('TimeControl', P.tc); const h = ch.history(); while (ch.undo());
     h.forEach((s, i) => { ch.move(s); if (P.clks[i]) ch.setComment(`[%clk ${P.clks[i]}]`); });
