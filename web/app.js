@@ -653,9 +653,10 @@ function settings() {
   $('#nicks').onchange = e => { db.nicks = e.target.value.split(',').map(s => s.trim()).filter(Boolean); for (const g of db.games) g.hero = heroOf(g) ?? g.hero; save(); jobLabel(); if (view !== 'train') render(); };
   $('#cl').onclick = () => d.close(); $('#ab').onclick = about;
   Backup.bind(d, { db: () => db, load: inc => { // копия заменяет всё; открытая партия могла исчезнуть, поэтому уходим с разбора
-    const nick = db.ccNick; db = Backup.apply(db, inc); queue = []; save(); applyTheme(); maia.use(db.device); sound.on = db.sound;
+    const nick = db.ccNick, lin = db.liNick; db = Backup.apply(db, inc); queue = []; save(); applyTheme(); maia.use(db.device); sound.on = db.sound;
     d.close(); go(view === 'review' ? 'library' : view); toast('Данные загружены из резервной копии');
-    if (db.ccNick && db.ccNick !== nick) connect(db.ccNick, ccChanged);
+    if ((db.ccNick || '') !== (nick || '')) connect(db.ccNick || '', ccChanged);
+    if ((db.liNick || '') !== (lin || '')) liConnect(db.liNick || '', ccChanged);
   } });
 }
 $('#gear').onclick = settings;
