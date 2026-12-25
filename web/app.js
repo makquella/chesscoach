@@ -1285,7 +1285,7 @@ function clockRun(P, side) {
   }, 100) };
 }
 function drawClocks(P) {
-  for (const c of ['w', 'b']) { const el = $('#ck-' + c); if (!el) continue; el.textContent = clkText(P.clk[c]); el.classList.toggle('on', clock?.side === c); el.classList.toggle('low', P.clk[c] < 2e4); }
+  for (const c of ['w', 'b']) { const el = $('#ck-' + c); if (!el) continue; el.textContent = clkText(P.clk[c]); el.classList.toggle('on', clock?.side === c); el.classList.toggle('short', P.clk[c] < 2e4); }
 }
 // Ход сделан: останавливаем часы, добавляем секунды и запоминаем остаток.
 function played(P, uci) {
