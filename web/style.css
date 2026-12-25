@@ -367,4 +367,4 @@ dialog:has(.set){width:min(860px,92vw)}.set{display:grid;grid-template-columns:1
 .egs .duo>div:first-child{background:var(--ink);color:var(--bg)}.egs .duo>div:first-child .mut{color:inherit;opacity:.75}.egs .duo>div{position:relative;display:flex;flex-direction:column;align-items:flex-start}.egs .duo .btn{margin-top:14px;padding:9px 20px}
 .rline{width:100%;height:44px;margin-top:16px;overflow:visible}.rline polyline{fill:none;stroke:currentColor;stroke-width:3;vector-effect:non-scaling-stroke;stroke-linejoin:round}
 #log{flex-wrap:wrap;min-height:14px}
-.ck{font:800 20px/1 var(--disp);letter-spacing:-.03em;padding:7px 10px;color:var(--mut)}.ck.on{background:var(--ink);color:var(--bg)}.ck.low{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:4px}
+.ck{font:800 20px/1 var(--disp);letter-spacing:-.03em;padding:7px 10px;color:var(--mut)}.ck.on{background:var(--ink);color:var(--bg)}.ck.short{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:4px}

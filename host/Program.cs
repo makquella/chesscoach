@@ -161,8 +161,9 @@ class MainForm : Form
         if (uri.StartsWith(Origin)) body = Program.Res("web/" + new Uri(uri).AbsolutePath.TrimStart('/'));
         if (body == null) return env.CreateWebResourceResponse(null, 404, "Not Found", "");
         string ext = Path.GetExtension(new Uri(uri).AbsolutePath);
-        string mime = ext == ".js" ? "text/javascript" : ext == ".css" ? "text/css" : ext == ".json" ? "application/json" : ext == ".html" ? "text/html" : ext == ".svg" ? "image/svg+xml" : ext == ".woff2" ? "font/woff2" : "text/plain";
-        return env.CreateWebResourceResponse(body, 200, "OK", "Content-Type: " + mime + (ext == ".woff2" ? "" : "; charset=utf-8") + "\r\nCache-Control: no-store\r\n" +
+        string mime = ext == ".js" ? "text/javascript" : ext == ".css" ? "text/css" : ext == ".json" ? "application/json" : ext == ".html" ? "text/html" : ext == ".svg" ? "image/svg+xml" : ext == ".woff2" ? "font/woff2" : ext == ".ogg" ? "audio/ogg" : "text/plain";
+        bool binary = ext == ".woff2" || ext == ".ogg";
+        return env.CreateWebResourceResponse(body, 200, "OK", "Content-Type: " + mime + (binary ? "" : "; charset=utf-8") + "\r\nCache-Control: no-store\r\n" +
             "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'");
     }
 
