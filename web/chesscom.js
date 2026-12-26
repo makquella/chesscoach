@@ -92,3 +92,4 @@ export function tcText(tc) {
   if (tc.includes('/')) return Math.round(tc.split('/')[1] / 86400) + ' дн. на ход';
   const [b, i] = tc.split('+'); return (b >= 60 ? +(b / 60).toFixed(1) + (i ? '' : ' мин') : b + ' с') + (i ? '+' + i : '');
 }
+export { get as ccGet };
