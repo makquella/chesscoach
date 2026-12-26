@@ -2,6 +2,7 @@
 // ответ — вероятность каждого хода, то есть доля игроков этого уровня, которые бы так сыграли.
 import { host } from './engine.js';
 import { Chess } from './lib/chess.js';
+import { webPolicy } from './maia-web.js';
 
 export const LEVELS = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
 export const nearest = r => Math.min(1900, Math.max(1100, Math.round(r / 100) * 100));
@@ -16,7 +17,7 @@ export function adjustRating(elo, isChessCom) {
   return Math.round(r + bias);
 }
 export const BROWSER = typeof window === 'undefined' || !window.chrome?.webview;
-const WEB = BROWSER ? 'Maia работает только в программе для Windows' : '';
+const WEB = BROWSER ? 'Maia в браузере недоступна (нужна сеть для первого запуска ONNX)' : '';
 const MOVE = /^info string ([a-h][1-8][a-h][1-8][qrbn]?)\s.*?\(P:\s*([\d.]+)%\)/;
 
 // Рокировку Lc0 пишет как «король бьёт свою ладью» (e1h1). Переводим в обычную запись, если на поле и правда король.
@@ -30,15 +31,21 @@ function castles(p, pos) {
 
 class Maia {
   constructor() {
-    this.q = []; this.cur = null; this.up = false; this.level = 0; this.backend = 'gpu'; this.dead = WEB;
+    this.q = []; this.cur = null; this.up = false; this.level = 0; this.backend = 'gpu'; this.dead = '';
     host.on('maiauci', l => this.#line(l));
     host.on('maiaexit', m => this.#fail(m || 'процесс завершился'));
   }
   // Смена устройства: перезапуск при следующем запросе.
-  use(backend) { if (backend !== this.want) { this.want = this.backend = backend; this.dead = WEB; this.up = false; this.level = 0; } }
+  use(backend) { if (backend !== this.want) { this.want = this.backend = backend; this.dead = ''; this.up = false; this.level = 0; } }
   // Возвращает [[ход, процент], …] по убыванию или null, если Maia недоступна.
   policy(level, pos) {
     if (this.dead) return Promise.resolve(null);
+    if (BROWSER) {
+      return webPolicy(level, pos).then(r => {
+        if (!r) { this.dead = WEB; return null; }
+        return r;
+      });
+    }
     return new Promise(done => { this.q.push({ level, pos, done, p: [] }); this.#pump(); });
   }
   #pump() {

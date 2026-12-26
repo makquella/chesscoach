@@ -1,6 +1,6 @@
 // Офлайн для веб-версии: оболочка и движок кладутся в кэш сразу, остальное — при первом запросе.
 // VER меняй, чтобы сбросить кэш целиком.
-const VER = 'cc-12', CORE = ['./', 'style.css', 'lib/cg.css', 'theme.js', 'app.js', 'engine.js', 'webhost.js', 'manifest.webmanifest',
+const VER = 'cc-13', CORE = ['./', 'style.css', 'lib/cg.css', 'theme.js', 'app.js', 'engine.js', 'webhost.js', 'manifest.webmanifest',
   'sf/stockfish-19-lite-single.js', 'sf/stockfish-19-lite.js', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(VER).then(c => c.addAll(CORE)).then(() => self.skipWaiting())));
@@ -11,7 +11,7 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
   // Код и разметка — сначала из сети, чтобы новая версия была видна сразу; без сети — из кэша.
   // Тяжёлое и неизменное (движок, задачи, шрифты, звуки) — сразу из кэша.
-  const heavy = /\/(sf|fonts|sound|pieces|icons)\/|tactics\.txt$|book\.json$/.test(new URL(r.url).pathname);
+  const heavy = /\/(sf|maia|fonts|sound|pieces|icons)\/|tactics\.txt$|book\.json$/.test(new URL(r.url).pathname);
   e.respondWith(caches.open(VER).then(async c => {
     let hit = await c.match(r, { ignoreSearch: true });
     // Safari не принимает от воркера ответ, который пришёл через редирект (Pages переводит /index.html на /):
