@@ -3,7 +3,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "lint": "npx --yes eslint@10 .",
+    "lint": "npx --yes eslint@10.17.0 .",
     "check": "npm run lint && npm test"
   }
 }

@@ -1,4 +1,4 @@
-// Каждое имя, которое модуль берёт из соседнего файла, там действительно экспортируется.
+// Каждое имя, которое модуль берёт из соседнего файла (статически или через import()), там действительно экспортируется.
 // После разбивки app.js на модули такая ошибка всплывает только в браузере, поэтому ловим её заранее.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,6 +28,15 @@ test('импорты между модулями web/ сходятся с экс
       const t = read(m[2]);
       for (const u of new Set([...src.matchAll(new RegExp(`\\b${m[1]}\\.(\\w+)`, 'g'))].map(x => x[1])))
         if (!exported(t, u)) bad.push(`${f}: ${m[2]} не экспортирует ${m[1]}.${u}`);
+    }
+    for (const m of src.matchAll(/import\s+(\w+)\s*(?:,\s*\{[^}]*\})?\s+from\s*'\.\/([\w./-]+\.js)'/g)) {
+      if (!existsSync(new URL(m[2], dir))) { bad.push(`${f}: нет файла ${m[2]}`); continue; }
+      if (!/export\s+default\b/.test(read(m[2]))) bad.push(`${f}: у ${m[2]} нет export default`);
+    }
+    // Динамические import('./x.js'): файл есть, а если берётся .default, то он экспортируется.
+    for (const m of src.matchAll(/import\(\s*'\.\/([\w./-]+\.js)'\s*\)\)?(\.default)?/g)) {
+      if (!existsSync(new URL(m[1], dir))) { bad.push(`${f}: нет файла ${m[1]}`); continue; }
+      if (m[2] && !/export\s+default\b/.test(read(m[1]))) bad.push(`${f}: у ${m[1]} нет export default`);
     }
   }
   assert.deepEqual(bad, []);
