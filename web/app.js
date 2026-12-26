@@ -16,11 +16,14 @@ import * as Insights from './insights.js';
 import * as R from './repertoire.js';
 import * as Rush from './rush.js';
 import * as Calc from './calc.js';
+import * as Think from './think.js';
 import * as Traps from './traps.js';
 import * as Voice from './voice.js';
+import * as Struct from './struct.js';
 import * as Xai from './xai.js';
 import * as AiCoach from './aicoach.js';
 import * as Backup from './backup.js';
+import * as Proof from './proof.js';
 import * as Progress from './progress.js';
 import * as Today from './today.js';
 import * as Endings from './endings-ui.js';
@@ -1034,7 +1037,7 @@ async function tryMove(from, to) {
 function endTrain(ok, mv) {
   const { p, m } = tr, s = db.srs[p.key] || { box: 0 }, clean = ok && !tr.tried; tr.done = true;
   const box = clean ? Math.min(5, s.box + 1) : 0;
-  db.srs[p.key] = { box, due: Date.now() + (clean ? INTERVAL[box] * DAY : 6e5) }; Today.mark('m'); jobLabel();
+  db.srs[p.key] = { box, due: Date.now() + (clean ? INTERVAL[box] * DAY : 6e5) }; Today.mark('m'); Proof.log(db, [p.g.an.notes[p.i]?.theme]); jobLabel();
   const u = best(), sol = C.pvSans(m.before, p.g.an.ev[p.i].lines[0].pv, 6), sans = C.numbered(m.before, sol);
   if (mv) setBoard(cg, mv.after, { last: mv.lan, orient: col(tr.me), movable: false, shapes: [badgeShape(mv.to, mv.lan === u ? 'best' : 'excellent')] });
   else setBoard(cg, m.before, { orient: col(tr.me), movable: false, shapes: [arrow(u)] });
@@ -1075,6 +1078,7 @@ function renderTrain() {
     <button class="egc" id="cg-threat"><b>Зачем он так пошёл?</b><span class="egg2">Найди угрозу соперника до своего хода</span></button>
     <button class="egc" id="cg-filter"><b>Тактика или спокойный ход?</b><span class="egg2">Половина позиций — без выигрывающего удара</span></button>
     <button class="egc" id="cg-blind"><b>Считай в уме</b><span class="egg2">Вся ветка без движения фигур на доске</span></button>
+    <button class="egc" id="cg-think"><b>Думай кандидатами</b><span class="egg2">${Think.summary(db.think) ? `Лучший ход среди твоих кандидатов: ${Think.summary(db.think).saw}%` : 'Отметь кандидатов до хода — тренер покажет, что ты упускаешь'}</span></button>
   </div></section>
   <section><h2>${top.length ? 'Остальные темы' : 'Темы'}</h2><div class="egg">${rest.map(card).join('')}</div></section></div>`;
   main.querySelectorAll('[data-k]').forEach(b => { example(b.firstChild, b.dataset.k); b.onclick = () => startTac(b.dataset.k); });
@@ -1082,6 +1086,7 @@ function renderTrain() {
   $('#cg-threat').onclick = () => Calc.openThreat();
   $('#cg-filter').onclick = () => Calc.openFilter();
   $('#cg-blind').onclick = () => Calc.openBlind();
+  $('#cg-think').onclick = () => Think.open();
 }
 function startTac(only) { main.scrollTop = 0; run = { only, log: [] }; nextTac(); }
 function nextTac() {
@@ -1154,7 +1159,7 @@ function tacEnd(ok, u) {
     const box = (db.srs[key]?.box || 0) + 1;
     if (!t.rep || box > 3) { delete db.srs[key]; when = t.rep ? 'Больше не повторяем, ты её выучил.' : ''; } else { db.srs[key] = { box, due: Date.now() + INTERVAL[box] * DAY }; when = `Повторим через ${plural(INTERVAL[box], 'день', 'дня', 'дней')}.`; }
   }
-  run.log.push(clean); Today.mark('t'); jobLabel(); tacLog(); $('#myr').textContent = st.r;
+  run.log.push(clean); Today.mark('t'); Proof.log(db, Proof.themesForKinds(t.p.k)); jobLabel(); tacLog(); $('#myr').textContent = st.r;
   const sol = t.p.mv.slice(1), first = new Chess(t.start).move(C.uciMove(sol[0])), i1 = C.idea(t.start, sol[0], 1), names = [...t.p.k].map(k => T.KINDS[k].name);
   setBoard(cg, t.ch.fen(), { last: u?.lan, orient: col(t.me), movable: false, shapes: u && u.color === t.me ? [badgeShape(u.to, 'best')] : [] });
   slab({ say: true, cls: ok ? 'win' : undefined, big: rich(C.fig(first.san)), label: `${clean ? 'Верно!' : ok ? 'Решено, но не сразу.' : 'Вот решение.'}${t.d ? ` Рейтинг ${t.d > 0 ? '+' : '−'}${Math.abs(t.d)}` : ''}`,
@@ -1198,7 +1203,7 @@ function renderOpList() {
     <span class="sq" role="img" aria-label="Выучено ${c.lines.filter((l, k) => db.srs[opKey(c, k)]?.box).length} из ${c.lines.length}">${c.lines.map((l, k) => `<i class="${opState(c, k)}"></i>`).join('')}</span>${s.n ? `<small>${plural(s.n, 'партия', 'партии', 'партий')}, ${Math.round(100 * s.s / s.n)}% очков</small>` : ''}</span></button>`; };
   main.innerHTML = `<div class="ops"><div class="oph"><div><h1>Дебюты</h1><p>${weak ? `Больше всего очков уходит здесь: ${esc(weak.name)}, ${plural(s.n, 'партия', 'партии', 'партий')}, ${Math.round(100 * s.s / s.n)}% очков. Начни с этого дебюта.` : 'Выбери один дебют за белых и пару за чёрных: ответ на e4 и ответ на d4. Этого хватит надолго.'}</p></div>
   ${due.length ? `<button class="btn pri" id="rep">Повторить ${plural(due.length, 'вариант', 'варианта', 'вариантов')}</button>` : weak ? '<button class="btn pri" id="weak">Учить</button>' : ''}</div>
-  ${[['w', 'Белыми'], ['b', 'Чёрными']].map(([c, t]) => `<section class="half ${c}"><h2>${t}</h2>${COURSES.filter(x => x.side === c).map(row).join('')}</section>`).join('')}${R.section()}${Traps.section()}</div>`;
+  ${[['w', 'Белыми'], ['b', 'Чёрными']].map(([c, t]) => `<section class="half ${c}"><h2>${t}</h2>${COURSES.filter(x => x.side === c).map(row).join('')}</section>`).join('')}${R.section()}${Struct.section()}${Traps.section()}</div>`;
   main.querySelectorAll('.oprow').forEach(b => {
     const c = COURSES.find(c => c.id === b.dataset.c), L = lineMv(c.lines[0]);
     Chessground(b.firstChild, { fen: L.at(-1).after, orientation: col(c.side), viewOnly: true, coordinates: false, animation: { enabled: false } });
@@ -1206,12 +1211,13 @@ function renderOpList() {
   });
   if ($('#rep')) $('#rep').onclick = () => startLine(due[0].c, due[0].k, true, due.slice(1));
   if ($('#weak')) $('#weak').onclick = () => { opn = weak; main.scrollTop = 0; renderOpenings(); };
-  R.bind(main); Traps.bind(main);
+  R.bind(main); Struct.bind(main); Traps.bind(main);
 }
 // Репертуар из своих партий живёт в repertoire.js: передаём ему помощники отсюда.
-const opMini = (el, fen, side, last, shapes) => Chessground(el, { fen, orientation: col(side), viewOnly: true, coordinates: false, animation: { enabled: false }, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : undefined, drawable: { enabled: false, brushes: BRUSH, autoShapes: shapes } });
+const opMini = (el, fen, side, last, shapes = []) => Chessground(el, { fen, orientation: col(side), viewOnly: true, coordinates: false, animation: { enabled: false }, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : undefined, drawable: { enabled: false, brushes: BRUSH, autoShapes: shapes } });
 const opBack = () => { les = opn = null; main.scrollTop = 0; renderOpenings(); };
 R.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, engine, sleep, toast, openGame, maiaPolicy: pos => maia.policy(heroLevel(), pos), maiaDead: () => !!maia.dead, sparring: h => Play.sparring(h.fen, h.side, { mode: 'coach' }), back: opBack, INTERVAL, DAY, mini: opMini });
+Struct.init({ db: () => db, esc, plural, mini: opMini, sparring: (fen, side) => Play.sparring(fen, side, { mode: 'coach' }) });
 Traps.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, sleep, back: opBack, INTERVAL, DAY, mini: opMini });
 const weakest = () => { const st = new Map(COURSES.map(c => [c, opStats(c)])); return COURSES.filter(c => st.get(c).n >= 3 && c.lines.some((l, k) => opState(c, k) === 'new')).sort((a, b) => lost(st.get(b)) - lost(st.get(a)))[0]; };
 const lost = s => s.n - s.s;
@@ -1304,7 +1310,7 @@ function endLine() {
     $('#again').onclick = () => startLine(s.c, s.k, false, s.queue); $('#nx').onclick = () => startLine(s.c, s.k, true, s.queue);
   } else {
     const box = s.errs ? 0 : Math.min(5, was.box + 1);
-    db.srs[key] = { box, due: Date.now() + (s.errs ? 6e5 : INTERVAL[box] * DAY) }; Today.mark('o'); jobLabel();
+    db.srs[key] = { box, due: Date.now() + (s.errs ? 6e5 : INTERVAL[box] * DAY) }; Today.mark('o'); Proof.log(db, ['opening']); jobLabel();
     const q = s.queue[0], nk = q ? q.k : nextLine(s.c), nc = q ? q.c : s.c;
     slab({ cls: s.errs ? undefined : 'win', big: s.errs ? 'Почти' : 'Выучено', label: s.errs ? `Не сразу: ${plural(s.errs, 'ход', 'хода', 'ходов')}` : 'Ни одной ошибки', text: `<p>${s.errs ? 'Пройди вариант ещё раз, пока он свежий в памяти.' : 'Повторим через ' + plural(INTERVAL[box], 'день', 'дня', 'дней') + `. А пока можешь доиграть эту позицию с ${FOE}.`}</p>` });
     a.innerHTML = `<button id="prac">Доиграть с ${FOE}</button>${s.errs ? '<button class="pri" id="nx">Ещё раз</button>' : nk != null ? '<button class="pri" id="nx">Следующий вариант</button>' : '<button class="pri" id="nx">К дебюту</button>'}`;
@@ -1322,18 +1328,19 @@ addEventListener('beforeunload', () => { if (Play.hasClock()) Play.clockStop(); 
 
 function render() { ({ today: Today.renderToday, library: renderLibrary, play: Play.renderPlay, openings: renderOpenings, endings: Endings.renderEndings, review: renderReview, train: renderTrain, progress: Progress.renderProgress })[view](); }
 function go(v) {
-  view = v; stopLive(); Voice.stop(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); Traps.stop(); demoId++; $('.tip').style.display = 'none';
+  view = v; stopLive(); Voice.stop(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); Think.stop(); Traps.stop(); demoId++; $('.tip').style.display = 'none';
   if (byMouse) main.focus({ preventScroll: true });
   document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   main.scrollTop = 0; render(); jobLabel();
 }
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.v));
 Progress.init({ main, db: () => db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY });
-Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => Today.mark(k), jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
+Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => { Today.mark(k); if (k === 'e') Proof.log(db, ['endgame']); }, jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
 Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, save, running: () => running, autoIds, FOE });
 Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, badReplies: () => new Set(R.holes().map(h => h.last).filter(Boolean)), FOE });
 Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark: k => Today.mark(k), go, openBoard, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, sound, ico, cs });
 Calc.init({ main, db: () => db, view: () => view, rating: () => tac().r, go, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, ico, cs, esc, rich, engine });
+Think.init({ main, db: () => db, view: () => view, rating: () => tac().r, positions: () => puzzles(), go, save, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, ico, cs, esc, rich, engine });
 host.on('env', n => engine.start(+n));
 host.on('data', async s => {
   try { db = { ...db, ...JSON.parse(s) }; } catch { toast('Файл данных повреждён, начинаю с пустой базы'); }
