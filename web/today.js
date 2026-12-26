@@ -4,6 +4,7 @@ import * as C from './core.js';
 import * as T from './tactics.js';
 import { ENDGAMES } from './endgames.js';
 import { dayKey } from './chesscom.js';
+import * as Insights from './insights.js';
 
 let D = null;
 let flow = null; // какой пункт плана сейчас идёт
@@ -51,12 +52,16 @@ export function renderToday() {
   const fresh = db().games.filter(g => g.fresh && g.an && g.hero).slice(0, 4), wait = db().games.filter(g => g.fresh && !g.an).length, days = streak(), wd = (new Date().getDay() + 6) % 7;
   const run = running();
   const cells = Array.from({ length: 14 }, (_, i) => { const n = 7 + wd - i, d = dayAgo(n); return n < 0 ? `<i class="${i % 2 ? 'k' : ''} no"></i>` : `<i class="${i % 2 ? 'k' : ''} ${trained(d) ? 'on' : ''}" title="${d.split('.').reverse().join('.')}${trained(d) ? ', тренировался' : ''}"></i>`; }).join('');
+  const wg = Insights.weeklyGoal(db().games, tac());
+  const wgHtml = `<div class="wgoal"><h2>Цель недели</h2><b>${esc(wg.title)}</b><p class="mut">${esc(wg.detail)}</p><div class="wgbar"><i style="width:${wg.pct}%"></i></div><div class="row"><span class="num">${esc(wg.current)} → ${esc(wg.target)}</span><span class="sp"></span><button class="lnk" id="wg-go">Открыть</button></div></div>`;
   main.innerHTML = `<div class="tdy"><div class="tdl"><div class="oph"><div><h1>Сегодня</h1><p>${!next ? 'План выполнен. Теперь самое время сыграть партию.' : `${new Date().toLocaleString('ru', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, x => x.toUpperCase())}. ${any ? 'Осталось' : 'Это займёт'} примерно ${plural(min, 'минуту', 'минуты', 'минут')}.`}</p></div><button class="btn pri" id="st">${!next ? 'Сыграть с ' + FOE : any ? 'Продолжить' : 'Начать'}</button></div>
   ${items.map(x => { const n = need(x.k), d = Math.min(n, did(x.k)); return `<button class="oprow tdr ${x === next ? 'now' : d >= n ? 'fin' : ''}" data-p="${x.k}"><span class="mini"></span><span class="ot"><b>${esc(x.name)}</b><span class="mv1">${rich(C.fig(x.sub))}</span><span class="sq" role="img" aria-label="Сделано ${d} из ${n}">${Array.from({ length: n }, (_, i) => `<i class="${i < d ? 'known' : ''}"></i>`).join('')}</span></span><span class="tm">${d >= n ? 'Готово' : x.min + ' мин'}</span></button>`; }).join('')}</div>
   <aside><div class="stk">${days ? `<b class="huge">${days}</b>` : ''}<h3>${!days ? 'Первая тренировка начнёт серию дней' : days % 10 === 1 && days % 100 !== 11 ? 'день подряд' : days % 10 >= 2 && days % 10 <= 4 && (days % 100 < 12 || days % 100 > 14) ? 'дня подряд' : 'дней подряд'}</h3><div class="wks" role="img" aria-label="Тренировки за две недели">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map(d => `<span>${d}</span>`).join('')}${cells}</div></div>
+  ${wgHtml}
   ${fresh.length || wait ? `<div class="frs"><h2>Новые партии</h2>${wait ? `<p class="mut">${run && autoIds.has(run.id) ? 'Разбираю' : 'Ждут разбора'}: ${plural(wait, 'партия', 'партии', 'партий')}.</p>` : ''}${fresh.map((g, i) => { const b = turning(g), m = b >= 0 && C.replay(g)[b]; return `<button data-f="${i}">${scoreBox(score(g))}<span><b>${esc(g.hero === 'w' ? g.black : g.white)}</b><span>${m ? `Решил ход ${rich(C.numbered(m.before, [m.san]))}: минус ${Math.round(g.an.notes[b].loss)}% шансов` : 'Без серьёзных ошибок'}</span></span><em>${g.an.acc[g.hero] ?? '–'}</em></button>`; }).join('')}</div>` : ''}</aside></div>`;
   main.querySelectorAll('.tdr').forEach(b => { const x = items.find(x => x.k === b.dataset.p); x.draw(b.firstChild); b.onclick = () => startPlan(x.k); });
   main.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const g = fresh[b.dataset.f], i = turning(g); openGame(g, i + 1); });
+  if (main.querySelector('#wg-go')) main.querySelector('#wg-go').onclick = () => go(wg.view);
   main.querySelector('#st').onclick = () => next ? startPlan(next.k) : go('play');
 }
 
