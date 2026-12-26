@@ -84,6 +84,9 @@ export class Engine {
         // При остановке по времени запасная строка может остаться с прошлой глубины и обогнать предыдущую: такую не берём.
         const val = l => (l.mate != null ? (l.mate > 0 ? 1e5 : -1e5) - l.mate : l.cp) * (j.turn === "w" ? 1 : -1), ok = [];
         for (const l of j.lines.filter(Boolean)) if (!ok.length || val(l) <= val(ok.at(-1))) ok.push(l);
+        // Ход, который движок действительно выбрал. При ограничении силы (UCI_Elo, Skill Level) ослаблен
+        // только он, а строки info остаются полной силы.
+        ok.best = /^bestmove (\S+)/.exec(l)?.[1];
         j.done(ok);
       }
       this.#pump();
