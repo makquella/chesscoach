@@ -178,7 +178,6 @@ export function judge(mvs, ev, i, book, prevLoss, inBook, phase) {
   const sign = me === 'w' ? 1 : -1;
   const mateFor = x => x?.mate != null ? x.mate * sign : null; // >0 — мат ставим мы
   const bestSan = top ? fig(pvSans(m.before, top.pv, 1)[0] || '') : '';
-  const pct = `шансы на победу: ${Math.round(wa)}% → ${Math.round(wb)}%`;
 
   if (inBook && name !== undefined && loss < 10) {
     r.cls = 'book'; r.text = name ? `Теоретический ход: ${name[1]}.` : 'Ход из дебютной теории.';
@@ -257,7 +256,7 @@ export function accuracy(ev, notes, mvs) {
 }
 
 // Меняется, когда меняются тексты или правила оценки: старые разборы пересчитываются по сохранённым оценкам движка.
-export const VERSION = 3;
+export const VERSION = 4;
 export function refresh(g, book) {
   const old = g.an, an = { ...finish(g, old.ev, book), preset: old.preset, mz: old.mz };
   an.notes.forEach((n, i) => {

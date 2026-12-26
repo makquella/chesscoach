@@ -54,6 +54,38 @@ describe('explain: motif', () => {
     assert.equal(mateSm?.kind, 'mate');
     assert.equal(mateSm?.pattern, 'smother');
   });
+
+  it('detects double check and discovered check even when moving piece can be captured', () => {
+    // White knight on e4 moves to f6 giving check, discovering check from rook on e1 to king on e8
+    const dbl = E.motif('4k3/8/8/8/4N3/8/8/4R2K w - - 0 1', 'e4f6');
+    assert.equal(dbl?.kind, 'doubleCheck');
+    assert.equal(dbl?.by.length, 2);
+
+    // Discovered check from rook on e1 when knight moves to c5 (doesn't check e8 itself)
+    const dch = E.motif('4k3/8/1p6/8/4N3/8/8/4R2K w - - 0 1', 'e4c5');
+    assert.equal(dch?.kind, 'disc');
+    assert.equal(dch?.check, true);
+  });
+
+  it('detects overloaded defender', () => {
+    // Black queen on d6 is the sole defender of rook on d8 and bishop on b6; white moves Rc6? Wait let's use exact geometry:
+    // White rook on d1, white queen on b1, black king on h8, black queen on d6 defending rook on d8 and knight on b6 -> white plays Bxb6? Better: white pawn/bishop attacks b6 while Rd1 already attacks d8?
+    // Position: 3rk3/8/1n1q4/8/8/8/8/3R2BK w - - 0 1
+    // No: d6 defends b6 and d8? Wait d6 defends d8 along d-file, b6 along 6th rank.
+    // White rook d1 attacks d8 (blocked by d6). Wait put white rook on c8? No, simple:
+    // 7k/3r4/8/3q4/3R4/8/5N2/7K -> let's test bishop attacking one piece while another is attacked:
+    // Black queen on c7 uniquely defends black rook on c5 and black knight on f7.
+    // White rook on c1 attacks c5 (if unobstructed — so put white rook on a5 attacking c5!).
+    // White bishop moves from e6? No, white knight on e5? Moves to d7?
+    // Cleanest: 6k1/2q2n2/8/R1r5/8/8/8/1B5K w - - 0 1 -> wait queen c7 defends c5 (yes) and f7 (yes). Move b1-h7? No, b1-f5? No. Move b1-g6 attacks f7!
+    // Check black attackers on f7: only c7 queen (g8 king is on g8, also defends f7!). Put black king on h8 so only Qc7 defends f7!
+    // Check white attackers on f7 after Bg6: Bg6. Wait can black pawn/queen capture Bg6? No pawns, Qc7 can't go to g6 (c7->g6 not diagonal).
+    // Check black attackers on c5: only Qc7. White attackers on c5: Ra5.
+    const ov = E.motif('7k/2q2n2/8/R1r5/8/8/8/1B5K w - - 0 1', 'b1g6');
+    assert.equal(ov?.kind, 'overload');
+    assert.equal(ov?.defender.type, 'q');
+    assert.equal(ov?.targets.length, 2);
+  });
 });
 
 describe('explain: idea and why', () => {
@@ -72,4 +104,9 @@ describe('explain: idea and why', () => {
     assert.equal(res.theme, 'hung');
     assert.match(res.text, /ферз/i);
   });
+});
+
+it('рокировка с шахом — не вскрытый шах', () => {
+  const m = E.motif('5k2/8/8/8/8/8/8/4K2R w K - 0 1', 'e1g1');
+  assert.ok(!m || m.kind !== 'disc', 'рокировка помечена как вскрытый шах');
 });
