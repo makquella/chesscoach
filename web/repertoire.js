@@ -69,7 +69,8 @@ export function init(h) { H = h; }
 
 export function holes() {
   if (!H) return [];
-  const gs = H.db().games, sig = gs.length + '|' + gs.reduce((s, g) => s + (own(g) ? 1 : 0), 0) + '|' + H.db().nicks.join(',');
+  const gs = H.db().games;
+  const sig = H.db().nicks.join(',') + '|' + gs.map(g => `${g.id}:${g.hero || ''}:${g.an?.v || ''}:${g.an?.preset || ''}:${g.an?.acc?.w ?? ''}:${g.an?.acc?.b ?? ''}`).join(';');
   if (memo.sig !== sig) memo = { sig, holes: build(gs).holes };
   return memo.holes;
 }

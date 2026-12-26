@@ -5,7 +5,7 @@ import { Chess } from './lib/chess.js';
 
 export const LEVELS = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
 export const nearest = r => Math.min(1900, Math.max(1100, Math.round(r / 100) * 100));
-export const BROWSER = !window.chrome?.webview;
+export const BROWSER = typeof window === 'undefined' || !window.chrome?.webview;
 const WEB = BROWSER ? 'Maia работает только в программе для Windows' : '';
 const MOVE = /^info string ([a-h][1-8][a-h][1-8][qrbn]?)\s.*?\(P:\s*([\d.]+)%\)/;
 

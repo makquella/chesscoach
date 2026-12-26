@@ -1,0 +1,19 @@
+name: Тесты
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Проверка синтаксиса и тесты
+        run: |
+          for f in web/*.js; do node --check "$f"; done
+          node --test tests/*.test.js

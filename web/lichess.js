@@ -29,14 +29,25 @@ export function toItem(g, nick) {
 export const parse = (body, nick) => body.split('\n').map(l => { try { return l.trim() ? JSON.parse(l) : null; } catch { return null; } }).filter(Boolean)
   .map(g => ({ g, x: toItem(g, nick) }));
 
+// Следующий курсор since: не перескакиваем ещё идущие партии, чтобы забрать их после завершения.
+export function nextSince(curSince, parsed) {
+  let doneMax = curSince, activeMin = Infinity;
+  for (const { g, x } of parsed) {
+    const ts = g?.createdAt || 0;
+    if (['created', 'started'].includes(g?.status)) { if (ts > 0) activeMin = Math.min(activeMin, ts); }
+    else if (x || g?.status) doneMax = Math.max(doneMax, ts + 1);
+  }
+  return activeMin < Infinity ? Math.min(doneMax, activeMin) : doneMax;
+}
+
 export const li = { nick: '', error: '', loading: false, since: 0 };
 let gen = 0, seen = new Set();
 async function pull(my) {
   const body = await get(`${li.nick}?since=${li.since}&max=200&pgnInJson=true&clocks=true&evals=false&opening=true`);
   if (my !== gen) return false;
-  const box = extra.li ||= {};
-  for (const { g, x } of parse(body, li.nick)) {
-    li.since = Math.max(li.since, (g.createdAt || 0) + 1);
+  const box = extra.li ||= {}, parsed = parse(body, li.nick);
+  li.since = nextSince(li.since, parsed);
+  for (const { x } of parsed) {
     if (!x || seen.has(x.url)) continue;
     seen.add(x.url);
     const k = dayKey(x.t), m = k.slice(0, 7).replace('.', '/');
