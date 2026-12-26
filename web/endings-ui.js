@@ -30,10 +30,36 @@ export function ownEndings() {
   return out.slice(0, 12);
 }
 
-export const egKey = p => 'eg:' + p.id;
+// «Дожми перевес»: позиции любой фазы, где у игрока было >= 85% шансов, но партия не выиграна.
+export function conversionPositions(games) {
+  const out = [];
+  for (const g of games || []) {
+    if (!g.an || !g.hero || g.result === '*') continue;
+    const won = (g.result === '1-0' && g.hero === 'w') || (g.result === '0-1' && g.hero === 'b');
+    if (won) continue;
+    const mvs = C.replay(g);
+    let peak = -1, peakW = 0;
+    for (let i = 0; i < mvs.length; i++) {
+      if (mvs[i].color !== g.hero) continue;
+      const w = C.winFor(g.an.ev[i], g.hero);
+      if (w >= 85 && w > peakW) { peak = i; peakW = w; }
+    }
+    if (peak >= 0) {
+      out.push({
+        id: g.id + ':' + peak, own: true, conv: true, g, i: peak, goal: 'win',
+        loss: g.an.notes[peak]?.loss || 0,
+        name: `${g.white} – ${g.black}`,
+        how: `У тебя здесь было ${Math.round(peakW)}% шансов на победу, но партия не закончилась выигрышем. Дожми перевес спокойно.`,
+      });
+    }
+  }
+  return out.slice(0, 12);
+}
+
+export const egKey = p => (p.conv ? 'cv:' : 'eg:') + p.id;
 export const egFen = p => p.own ? C.replay(p.g)[p.i].before : p.fen;
 export const endings = () => [...ownEndings(), ...ENDGAMES];
-export const dueEndings = () => endings().filter(p => D.srsState(egKey(p)) === 'due').sort((a, b) => D.db().srs[egKey(a)].due - D.db().srs[egKey(b)].due);
+export const dueEndings = () => [...conversionPositions(D.db().games), ...endings()].filter(p => D.srsState(egKey(p)) === 'due').sort((a, b) => D.db().srs[egKey(a)].due - D.db().srs[egKey(b)].due);
 export const goalText = p => p.goal === 'win' ? 'Выиграй' : 'Удержи ничью';
 
 const $ = s => D.main.querySelector(s);
@@ -42,14 +68,15 @@ export function renderEndings() { eg ? renderEnding() : renderEgList(); }
 
 function renderEgList() {
   const { main, srsState, esc, plural, col } = D;
-  const own = ownEndings(), due = dueEndings(), all = endings(), next = all.find(p => srsState(egKey(p)) === 'new');
-  const card = p => `<button class="egc" data-e="${esc(p.id)}"><span class="mini"></span><b>${esc(p.name)}</b><span class="egg2"><i class="${srsState(egKey(p))}"></i>${goalText(p)}</span></button>`;
-  main.innerHTML = `<div class="egs"><div class="oph"><div><h1>Эндшпили</h1><p>${own.length ? 'Сначала доиграй концовки, которые упустил в своих партиях. ' : ''}Соперник здесь Stockfish: он защищается до конца и сразу находит спасение, если ошибёшься.</p></div>
+  const conv = conversionPositions(D.db().games), own = ownEndings(), due = dueEndings(), all = [...conv, ...endings()], next = all.find(p => srsState(egKey(p)) === 'new');
+  const card = p => `<button class="egc" data-e="${esc(egKey(p))}"><span class="mini"></span><b>${esc(p.name)}</b><span class="egg2"><i class="${srsState(egKey(p))}"></i>${goalText(p)}</span></button>`;
+  main.innerHTML = `<div class="egs"><div class="oph"><div><h1>Эндшпили</h1><p>${own.length || conv.length ? 'Сначала дожми перевес и концовки из своих партий. ' : ''}Соперник здесь Stockfish: он защищается до конца и сразу находит спасение, если ошибёшься.</p></div>
   ${due.length ? `<button class="btn pri" id="rep">Повторить ${plural(due.length, 'позицию', 'позиции', 'позиций')}</button>` : next ? '<button class="btn pri" id="nxe">Начать</button>' : ''}</div>
+  ${conv.length ? `<section class="inv"><h2>Дожми перевес</h2><div class="egg">${conv.map(card).join('')}</div></section>` : ''}
   ${own.length ? `<section class="inv"><h2>Из твоих партий</h2><div class="egg">${own.map(card).join('')}</div></section>` : ''}
   ${GROUPS.map(([k, t]) => `<section><h2>${t}</h2><div class="egg">${ENDGAMES.filter(p => p.group === k).map(card).join('')}</div></section>`).join('')}</div>`;
   main.querySelectorAll('.egc').forEach(b => {
-    const p = all.find(p => p.id === b.dataset.e), fen = egFen(p);
+    const p = all.find(p => egKey(p) === b.dataset.e), fen = egFen(p);
     Chessground(b.firstChild, { fen, orientation: col(fen.split(' ')[1]), viewOnly: true, coordinates: false, animation: { enabled: false } });
     b.onclick = () => startEnding(p);
   });
@@ -129,6 +156,7 @@ const drawWhy = ch => ch.isStalemate() ? 'Пат' : ch.isInsufficientMaterial() 
 function egDone(e, ev, w) {
   if (e.p.group === 'mate') return false;
   if (e.p.goal === 'draw') return e.n >= 10 || w >= 90;
+  if (e.p.conv) return e.n >= 6 && w >= 97;
   if (e.p.own) return e.n >= 5 && w >= 97;
   const men = e.ch.board().flat().filter(Boolean);
   return w >= 90 && men.some(p => p.color === e.me && 'qr'.includes(p.type)) && (e.prom || men.filter(p => p.color !== e.me).length === 1);
