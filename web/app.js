@@ -321,13 +321,14 @@ function renderReview() {
   main.innerHTML = `<div class="play"><div class="board" id="board"></div><div class="bar" id="bar"><i></i><span class="num"></span></div>
   <section class="side"><div class="pl" id="top"></div><div class="slab" id="coach" aria-live="polite"></div><div id="graph"></div>
   <div class="low"><div id="lines"></div><div id="moves"></div></div>
-  <div class="ctl"><button data-k="Home" title="В начало (Home)">${ico('first')}</button><button data-k="ArrowLeft" title="Назад (←)">${ico('prev')}</button><button data-k="ArrowRight" title="Вперёд (→)">${ico('next')}</button><button data-k="End" title="В конец (End)">${ico('last')}</button><button data-k="f" title="Перевернуть доску (F)">${ico('flip')}</button><button id="fen" title="Скопировать позицию">FEN</button>${cur.free ? '' : `<button id="re" title="Разобрать партию заново" ${busy ? 'disabled' : ''}>Заново</button>`}</div>
+  <div class="ctl"><button data-k="Home" title="В начало (Home)">${ico('first')}</button><button data-k="ArrowLeft" title="Назад (←)">${ico('prev')}</button><button data-k="ArrowRight" title="Вперёд (→)">${ico('next')}</button><button data-k="End" title="В конец (End)">${ico('last')}</button><button data-k="f" title="Перевернуть доску (F)">${ico('flip')}</button><button id="fen" title="Скопировать позицию">FEN</button>${cur.free ? '' : `<button id="pgnout" title="Скопировать PGN с разбором">PGN</button><button id="re" title="Разобрать партию заново" ${busy ? 'disabled' : ''}>Заново</button>`}</div>
   <div class="pl" id="bot"></div></section></div>`;
   cg = makeBoard($('#board'), onUserMove);
   main.querySelectorAll('.ctl [data-k]').forEach(b => b.onclick = () => key(b.dataset.k));
   $('.side').onclick = e => { const b = e.target.closest('[data-h]'); if (b) setHero(cur, cur.hero === b.dataset.h ? null : b.dataset.h); };
   if ($('#re')) $('#re').onclick = () => { cur.an = null; follow = true; enqueue([cur.id], true); renderReview(); };
   $('#fen').onclick = () => navigator.clipboard.writeText(position().fen).then(() => toast('Позиция скопирована'), () => toast(position().fen));
+  if ($('#pgnout')) $('#pgnout').onclick = () => { const p = C.exportPgn(cur); navigator.clipboard.writeText(p).then(() => toast('PGN с разбором скопирован'), () => toast('Не удалось скопировать PGN')); };
   drawGraph(); drawMoves(); update();
 }
 function setHero(g, side) {
@@ -427,7 +428,7 @@ function startLive(p) {
 function drawEval() {
   const e = evalNow(), bar = $('#bar'); if (!bar) return;
   const w = e ? C.win(e) : 50, i = bar.firstElementChild, s = bar.lastElementChild;
-  bar.classList.toggle('flip', flip); i.style.height = w + '%';
+  bar.classList.toggle('flip', flip); i.style.setProperty('--w', w + '%');
   const low = (w >= 50) !== flip; s.className = 'num ' + (low ? 'lo' : 'hi') + (w >= 50 ? ' d' : ''); s.textContent = C.evText(e).replace(/^[+−]/, '');
   const el = $('#lines');
   if (atReport()) return drawCounts(el);
@@ -550,8 +551,17 @@ function key(k) {
   update();
 }
 addEventListener('keydown', e => {
-  if (view !== 'review' || !cur || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
-  if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'f', 'F', 'а', 'А'].includes(e.key)) { e.preventDefault(); if (byMouse) main.focus({ preventScroll: true }); key(e.key); }
+  if (e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
+  if (view === 'review' && cur && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'f', 'F', 'а', 'А'].includes(e.key)) { e.preventDefault(); if (byMouse) main.focus({ preventScroll: true }); key(e.key); return; }
+  if (['train', 'openings', 'endings'].includes(view)) {
+    if (e.key === 'Enter' || (e.key === ' ' && e.target.tagName !== 'BUTTON')) {
+      const p = main.querySelector('.acts .pri:not(:disabled)');
+      if (p) { e.preventDefault(); p.click(); }
+    } else if (/^[hHрР]$/.test(e.key)) {
+      const h = main.querySelector('#hint:not(:disabled), #tell:not(:disabled)');
+      if (h) { e.preventDefault(); h.click(); }
+    }
+  }
 });
 
 // После клика мышью стрелки не должны зажигать рамку на последней нажатой кнопке.
@@ -658,8 +668,22 @@ function accCell(g) {
   const s = !g ? 'не читается' : running?.id === g.id ? '…' : queue.includes(g.id) ? 'в очереди' : '';
   return `<span class="ac wt ${running && running.id === g?.id ? 'run' : ''}">${s}</span>`;
 }
+const listFlt = { q: '', side: 'all', res: 'all', src: 'all' };
+const srcOf = g => /chess\.com/i.test(g.url || '') ? 'cc' : /lichess\.org/i.test(g.url || '') ? 'li' : /^Игра с /i.test(g.event || '') ? 'maia' : 'other';
+function matchFlt(g) {
+  if (listFlt.side !== 'all' && g.hero !== listFlt.side) return false;
+  if (listFlt.res !== 'all' && score(g) !== listFlt.res) return false;
+  if (listFlt.src !== 'all' && srcOf(g) !== listFlt.src) return false;
+  if (listFlt.q) {
+    const q = listFlt.q.toLowerCase();
+    const hay = `${g.white} ${g.black} ${g.an?.opening?.[1] || ''}`.toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+}
 function drawList(top) {
   const el = $('#list'); if (!el) return;
+  const fq = document.activeElement?.id === 'lq' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const pos = top ? 0 : $('.rows')?.scrollTop || 0, idle = g => g && !g.an && !queue.includes(g.id) && running?.id !== g.id;
   const tabs = db.ccNick || db.liNick ? `<div class="tabs"><button data-t="day" class="${tab === 'day' ? 'on' : ''}">По дням</button><button data-t="all" class="${tab === 'all' ? 'on' : ''}">Мои разборы, ${db.games.length}</button></div>` : '';
   const halt = queue.length || running ? '<button class="btn" id="halt">Остановить</button>' : '';
@@ -674,14 +698,26 @@ function drawList(top) {
     rows = list.map((x, i) => { const g = tryParse(x); return `<div class="rwx"><button class="rw" data-x="${i}"><span class="num mut">${x.t.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</span>${scoreBox(RES[x.res])}<span class="op">${cs(x.side)}<b>${esc(x.op)}</b> <span class="mut num">${esc(x.opr)}</span></span><span class="mut">${x.src === 'li' ? 'Lichess, ' : ''}${KIND[x.kind] || ''} ${esc(tcText(x.tc))}</span>${spark(g)}${accCell(g)}</button></div>`; }).join('');
     act = () => { enqueue(todo.map(x => ccAdd(x).id)); drawList(); };
   } else {
-    list = [...db.games].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.added - a.added);
-    const todo = list.filter(idle);
-    head = `<h1>Мои разборы</h1><div class="row"><span>${plural(list.length, 'партия', 'партии', 'партий')}</span><span class="sp"></span>${halt}${todo.length ? `<button class="btn pri" id="ad">Разобрать остальные, ${todo.length}</button>` : ''}</div>`;
-    rows = list.map(g => `<div class="rwx"><button class="rw" data-id="${g.id}"><span class="num mut">${esc(g.date.split('.').reverse().join('.'))}</span>${scoreBox(score(g), g.result === '*' ? '–' : g.result.replace('-', ':'))}<span class="op">${g.hero ? cs(g.hero) : ''}<b>${esc(g.white)} – ${esc(g.black)}</b><small>${esc(g.an?.opening?.[1] || '')}</small></span>${spark(g)}${accCell(g)}</button><button class="del" data-del="${g.id}" aria-label="Удалить партию" title="Удалить">✕</button></div>`).join('') || '<p class="none">Здесь появятся партии, которые ты откроешь или вставишь.</p>';
+    const allSorted = [...db.games].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.added - a.added);
+    list = allSorted.filter(matchFlt);
+    const todo = allSorted.filter(idle);
+    const fbtn = (k, v, t) => `<button data-f="${k}:${v}" class="${listFlt[k] === v ? 'on' : ''}">${t}</button>`;
+    const fltBar = db.games.length ? `<div class="flt"><input type="text" id="lq" placeholder="Поиск по сопернику или дебюту" value="${esc(listFlt.q)}" aria-label="Поиск партий">
+      <div class="opt">${fbtn('side', 'all', 'Все')}${fbtn('side', 'w', 'Белые')}${fbtn('side', 'b', 'Чёрные')}</div>
+      <div class="opt">${fbtn('res', 'all', 'Любой')}${fbtn('res', '1', 'Победы')}${fbtn('res', 'd', 'Ничьи')}${fbtn('res', '0', 'Пораж.')}</div>
+      <div class="opt">${fbtn('src', 'all', 'Все ист.')}${fbtn('src', 'cc', 'chess.com')}${fbtn('src', 'li', 'Lichess')}${fbtn('src', 'maia', FOE)}</div></div>` : '';
+    const countTxt = list.length !== allSorted.length ? `${list.length} из ${allSorted.length}` : plural(allSorted.length, 'партия', 'партии', 'партий');
+    head = `<h1>Мои разборы</h1><div class="row"><span>${countTxt}</span><span class="sp"></span>${halt}${todo.length ? `<button class="btn pri" id="ad">Разобрать остальные, ${todo.length}</button>` : ''}</div>${fltBar}`;
+    rows = list.map(g => `<div class="rwx"><button class="rw" data-id="${g.id}"><span class="num mut">${esc(g.date.split('.').reverse().join('.'))}</span>${scoreBox(score(g), g.result === '*' ? '–' : g.result.replace('-', ':'))}<span class="op">${g.hero ? cs(g.hero) : ''}<b>${esc(g.white)} – ${esc(g.black)}</b><small>${esc(g.an?.opening?.[1] || '')}</small></span>${spark(g)}${accCell(g)}</button><button class="del" data-del="${g.id}" aria-label="Удалить партию" title="Удалить">✕</button></div>`).join('') || (allSorted.length ? '<p class="none">По фильтру ничего не найдено.</p>' : '<p class="none">Здесь появятся партии, которые ты откроешь или вставишь.</p>');
     act = () => { enqueue(todo.map(g => g.id)); drawList(); };
   }
   el.innerHTML = `<div class="lh">${tabs}${head}</div><div class="rows ${tab}">${rows}</div>`;
   $('.rows').scrollTop = pos; bindTabs();
+  if ($('#lq')) {
+    if (fq) { $('#lq').focus(); $('#lq').setSelectionRange(fq[0], fq[1]); }
+    $('#lq').oninput = e => { listFlt.q = e.target.value; drawList(true); };
+  }
+  el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const [k, v] = b.dataset.f.split(':'); listFlt[k] = v; drawList(true); });
   if ($('#ad')) $('#ad').onclick = act;
   if ($('#halt')) $('#halt').onclick = () => { queue = []; if (running) { running.stop = true; running.job?.cancel(); } for (const g of db.games) if (!g.an) g.fresh = false; save(); drawList(); };
   el.querySelectorAll('[data-x]').forEach(r => r.onclick = () => { try { openGame(ccAdd(list[r.dataset.x])); } catch (e) { toast('Партия не читается: ' + e.message); } });
@@ -740,12 +776,13 @@ function settings() {
   };
   $('#nicks').onchange = e => { db.nicks = e.target.value.split(',').map(s => s.trim()).filter(Boolean); for (const g of db.games) g.hero = heroOf(g) ?? g.hero; save(); jobLabel(); if (view !== 'train') render(); };
   $('#cl').onclick = () => d.close(); $('#ab').onclick = about;
-  Backup.bind(d, { db: () => db, load: inc => { // копия заменяет всё; открытая партия могла исчезнуть, поэтому уходим с разбора
-    const nick = db.ccNick, lin = db.liNick; db = Backup.apply(db, inc); queue = []; save(); applyTheme(); maia.use(db.device); sound.on = db.sound;
-    d.close(); go(view === 'review' ? 'library' : view); toast('Данные загружены из резервной копии');
+  const restore = (next, msg) => {
+    const nick = db.ccNick, lin = db.liNick; db = next; queue = []; save(); applyTheme(); maia.use(db.device); sound.on = db.sound;
+    d.close(); go(view === 'review' ? 'library' : view); toast(msg);
     if ((db.ccNick || '') !== (nick || '')) connect(db.ccNick || '', ccChanged);
     if ((db.liNick || '') !== (lin || '')) liConnect(db.liNick || '', ccChanged);
-  } });
+  };
+  Backup.bind(d, { db: () => db, merge: inc => restore(Backup.merge(db, inc), 'Данные объединены с резервной копией'), load: inc => restore(Backup.apply(db, inc), 'Данные загружены из резервной копии') });
 }
 $('#gear').onclick = settings;
 function about() {

@@ -26,10 +26,81 @@ export function apply(cur, inc) {
   return out;
 }
 
-// Кнопки в настройках. load(inc) делает замену в app.js: там живёт db.
+const PRESET_RANK = { phone: 1, fast: 2, normal: 3, deep: 4 };
+function betterGame(a, b) {
+  const aa = a.an, ba = b.an;
+  if (aa && !ba) return a;
+  if (ba && !aa) return b;
+  let pick = a;
+  if (aa && ba) {
+    const dv = (ba.v || 0) - (aa.v || 0);
+    const dp = (PRESET_RANK[ba.preset] || 0) - (PRESET_RANK[aa.preset] || 0);
+    const dm = (ba.mz ? 1 : 0) - (aa.mz ? 1 : 0);
+    if (dv > 0 || (dv === 0 && (dp > 0 || (dp === 0 && dm > 0)))) pick = b;
+  }
+  const other = pick === a ? b : a;
+  return { ...pick, hero: pick.hero || other.hero || null, url: pick.url || other.url, date: pick.date || other.date, added: Math.min(a.added || Infinity, b.added || Infinity) === Infinity ? undefined : Math.min(a.added || Infinity, b.added || Infinity) };
+}
+// Слияние резервной копии с текущими данными (например, ПК + iPhone).
+export function merge(cur, inc) {
+  const out = { ...cur };
+  const gmap = new Map();
+  for (const g of cur.games || []) gmap.set(g.id, g);
+  for (const g of inc.games || []) gmap.set(g.id, gmap.has(g.id) ? betterGame(gmap.get(g.id), g) : g);
+  out.games = [...gmap.values()];
+
+  const srs = { ...(cur.srs || {}) };
+  for (const [k, v] of Object.entries(inc.srs || {})) {
+    if (BAD.has(k) || !obj(v)) continue;
+    const o = srs[k];
+    if (!o || (v.box || 0) > (o.box || 0) || ((v.box || 0) === (o.box || 0) && (v.due || 0) > (o.due || 0))) srs[k] = v;
+  }
+  out.srs = srs;
+
+  const days = {};
+  for (const src of [cur.days, inc.days]) {
+    for (const [d, m] of Object.entries(src || {})) {
+      if (BAD.has(d) || !obj(m)) continue;
+      const t = days[d] ||= {};
+      for (const [k, v] of Object.entries(m)) if (!BAD.has(k) && typeof v === 'number') t[k] = Math.max(t[k] || 0, v);
+    }
+  }
+  out.days = days;
+
+  const seenNicks = new Set(), nicks = [];
+  for (const n of [...(cur.nicks || []), ...(inc.nicks || [])]) {
+    if (typeof n !== 'string') continue;
+    const low = n.toLowerCase();
+    if (!seenNicks.has(low)) { seenNicks.add(low); nicks.push(n); }
+  }
+  out.nicks = nicks;
+
+  if (cur.rush || inc.rush) {
+    const a = cur.rush || {}, b = inc.rush || {}, rmap = new Map();
+    for (const r of [...(a.runs || []), ...(b.runs || [])]) if (obj(r) && r.at != null) rmap.set(r.at, r);
+    out.rush = {
+      best3: Math.max(a.best3 || 0, b.best3 || 0),
+      best5: Math.max(a.best5 || 0, b.best5 || 0),
+      runs: [...rmap.values()].sort((x, y) => (x.at || 0) - (y.at || 0)).slice(-50),
+    };
+  }
+
+  if (cur.tac || inc.tac) {
+    const a = cur.tac, b = inc.tac;
+    const base = (!a || ((b?.n || 0) > (a.n || 0))) ? b : a;
+    out.tac = { ...base, seen: [...new Set([...(a?.seen || []), ...(b?.seen || [])])] };
+  }
+
+  for (const k of ['theme', 'board', 'preset', 'device', 'auto', 'sound', 'ccNick', 'liNick']) {
+    if ((out[k] === undefined || out[k] === null || out[k] === '') && inc[k] !== undefined && inc[k] !== null && inc[k] !== '') out[k] = inc[k];
+  }
+  return out;
+}
+
+// Кнопки в настройках. load(inc) — полная замена, merge(inc) — слияние с текущими данными.
 const plural = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? b : c);
 export const section = () => `<div><h3>Резервная копия</h3><div class="opt bku"><button id="bkS">Сохранить в файл</button><button id="bkL">Загрузить из файла</button></div><input type="file" id="bkF" accept=".json,application/json" hidden><p class="mut" id="bkM" style="margin-top:6px">Партии, разборы и весь прогресс одним файлом. Пригодится при переустановке Windows или переезде на другой компьютер.</p></div>`;
-export function bind(d, { db, load }) {
+export function bind(d, { db, load, merge: onMerge }) {
   const q = s => d.querySelector(s), msg = t => { q('#bkM').textContent = t; };
   q('#bkS').onclick = () => {
     const a = document.createElement('a'), name = fileName();
@@ -40,13 +111,18 @@ export function bind(d, { db, load }) {
   q('#bkL').onclick = () => q('#bkF').click();
   q('#bkF').onchange = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    q('#bkY')?.remove();
+    q('#bkMrg')?.remove(); q('#bkY')?.remove();
     const r = parse(await f.text());
     if (r.error) return msg(r.error);
     const s = summary(r.db);
-    msg(`В файле ${plural(s.games, 'партия', 'партии', 'партий')}, из них разобрано ${s.analysed}, задач решено ${s.tactics}, дней тренировок ${s.days}. Текущие данные заменятся.`);
-    const b = document.createElement('button'); b.id = 'bkY'; b.className = 'on'; b.textContent = 'Заменить данные';
-    b.onclick = () => { if (b.dataset.sure) return load(r.db); b.dataset.sure = 1; b.textContent = 'Точно заменить?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Заменить данные'; } }, 4000); };
-    q('.bku').append(b); b.focus({ focusVisible: false });
+    msg(`В файле ${plural(s.games, 'партия', 'партии', 'партий')}, из них разобрано ${s.analysed}, задач решено ${s.tactics}, дней тренировок ${s.days}. Выбери, объединить с текущими или заменить всё.`);
+    if (onMerge) {
+      const bm = document.createElement('button'); bm.id = 'bkMrg'; bm.className = 'on'; bm.textContent = 'Объединить';
+      bm.onclick = () => onMerge(r.db);
+      q('.bku').append(bm); bm.focus({ focusVisible: false });
+    }
+    const b = document.createElement('button'); b.id = 'bkY'; b.textContent = 'Заменить всё';
+    b.onclick = () => { if (b.dataset.sure) return load(r.db); b.dataset.sure = 1; b.textContent = 'Точно заменить?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Заменить всё'; } }, 4000); };
+    q('.bku').append(b); if (!onMerge) { b.className = 'on'; b.focus({ focusVisible: false }); }
   };
 }

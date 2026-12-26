@@ -79,7 +79,7 @@ cg-board square.v{background:color-mix(in srgb,var(--c) 72%,transparent)}
 .v-brilliant{--c:#1fd3bd}.v-great{--c:#6ea8ff}.v-inaccuracy{--c:#ffd21f}.v-mistake{--c:#ff9a3d}.v-miss{--c:#ff8fc0}.v-blunder{--c:#ff4a36}.v-best{--c:#8fcf4d}
 .bar{background:#1b1b1d;position:relative;overflow:hidden;height:var(--b);border-right:1px solid var(--line)}
 [data-theme=black] .bar{background:#29292d}
-.bar i{position:absolute;left:0;right:0;bottom:0;background:#fff;transition:height .3s cubic-bezier(.2,.8,.2,1)}
+.bar i{position:absolute;left:0;right:0;bottom:0;height:var(--w,50%);background:#fff;transition:height .3s cubic-bezier(.2,.8,.2,1)}
 [data-theme=black] .bar i{background:#f4f4f2}
 .bar.flip i{bottom:auto;top:0}
 .bar span{position:absolute;left:-4px;right:-4px;text-align:center;font:700 9.5px/1 Golos;color:#fff}
@@ -470,14 +470,22 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 /* телефон: доска целиком на экране, игроки над и под доской */
 @media(max-width:700px){
 .play,.play.nobar{--b:round(down,min(calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)),calc(100dvh - 250px)),8px);display:flex!important;flex-direction:column;height:auto;align-items:stretch}
-.play>.board{order:-3;align-self:center;flex:none}
-.play>.bar{display:none}
+.play>.board{order:-2;align-self:center;flex:none}
+.play>.bar{order:-3;width:var(--b);height:16px;align-self:center;flex:none;border-right:0;border-bottom:1px solid var(--line)}
+.play>.bar i{top:0;bottom:0;right:auto;left:0;height:100%;width:var(--w,50%);transition:width .3s cubic-bezier(.2,.8,.2,1)}
+.play>.bar.flip i{left:auto;right:0}
+.play>.bar span{top:0;bottom:0;left:auto;right:auto;line-height:16px;padding:0 6px}
+.play>.bar span.lo{left:0;bottom:0}.play>.bar span.hi{right:0;top:0}
 .play>.side{display:contents}
 .play>.side>.pl:first-child{order:-4}
-.play>.side>.pl:last-child{order:-2}
-.play>.side>.ctl{order:-1;border-bottom:2px solid var(--ink)}
+.play>.side>.pl:last-child{order:-1}
+.play>.side>.ctl{order:0;border-bottom:2px solid var(--ink)}
 .play>.side>*{flex:none}
 .play #coach{min-height:0}
 .play .low{min-height:220px;max-height:45dvh}
 .anl-pc{font-size:50px}
 }
+/* фильтры в «Моих разборах» */
+.flt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.flt input[type=text]{flex:1;min-width:160px;padding:6px 10px;border-width:1.5px;font-size:13.5px}
+.flt .opt button{padding:5px 10px;font-size:13px;border-width:1.5px}

@@ -280,3 +280,48 @@ export function finish(g, ev, book) {
     notes, opening, acc: accuracy(ev, notes, mvs), v: VERSION,
   };
 }
+
+// ---------- экспорт комментированного PGN ----------
+const NAG = { brilliant: '$3', great: '$1', inaccuracy: '$6', mistake: '$2', blunder: '$4' };
+const START_EPD = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
+const tagEsc = s => String(s ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+const cmtEsc = s => String(s ?? '').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\s+/g, ' ').trim();
+function evalTag(ev) {
+  if (!ev) return '';
+  if (ev.mate != null) return `[%eval #${ev.mate}]`;
+  if (ev.cp != null) return `[%eval ${(ev.cp / 100).toFixed(2)}]`;
+  return '';
+}
+export function exportPgn(g) {
+  const mvs = replay(g), headers = [
+    ['Event', g.event || 'Chess Coach'],
+    ['Date', g.date || '????.??.??'],
+    ['White', g.white || 'Белые'],
+    ['Black', g.black || 'Чёрные'],
+    ['Result', g.result || '*'],
+  ];
+  if (g.we) headers.push(['WhiteElo', g.we]);
+  if (g.be) headers.push(['BlackElo', g.be]);
+  if (g.tc) headers.push(['TimeControl', g.tc]);
+  if (epd(g.start) !== START_EPD) { headers.push(['SetUp', '1']); headers.push(['FEN', g.start]); }
+  const out = headers.map(([k, v]) => `[${k} "${tagEsc(v)}"]`).join('\n');
+  let body = '', num = +g.start.split(' ')[5] || 1, w = g.start.split(' ')[1] !== 'b';
+  mvs.forEach((m, i) => {
+    if (w) body += `${num}. `;
+    else if (i === 0) body += `${num}... `;
+    body += m.san;
+    const n = g.an?.notes?.[i];
+    if (n?.cls && NAG[n.cls]) body += ` ${NAG[n.cls]}`;
+    const parts = [];
+    const ev = g.an?.ev?.[i + 1];
+    if (ev) { const et = evalTag(ev); if (et) parts.push(et); }
+    const clk = g.clocks?.[i];
+    if (clk) parts.push(`[%clk ${clk}]`);
+    if (n?.text) parts.push(cmtEsc(n.text));
+    if (parts.length) body += ` { ${parts.join(' ')} }`;
+    body += ' ';
+    if (!w) num++;
+    w = !w;
+  });
+  return `${out}\n\n${body.trim()} ${g.result || '*'}`.trim();
+}

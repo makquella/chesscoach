@@ -132,4 +132,25 @@ describe('core: phases, sacrifice, judge, accuracy, finish/refresh', () => {
     assert.equal(g.an.notes[0].hp, 42);
     assert.equal(g.an.preset, 'normal');
   });
+
+  it('exports annotated PGN that round-trips via parseGame', () => {
+    const g = C.parseGame('[Event "Test"]\n[White "A"]\n[Black "B"]\n[TimeControl "180+2"]\n[Result "1-0"]\n1. e4 {[%clk 0:03:00]} e5 {[%clk 0:02:58]} 2. Qh5 {[%clk 0:02:55]} 1-0');
+    g.an = {
+      ev: [{ cp: 30 }, { cp: 25 }, { cp: 20 }, { cp: -150 }],
+      notes: [
+        { cls: 'book', text: 'Теория.' },
+        { cls: 'best', text: 'Хорошо {очень}' },
+        { cls: 'mistake', text: 'Рано вывел ферзя.' },
+      ],
+    };
+    const pgn = C.exportPgn(g);
+    assert.match(pgn, /\[Event "Test"\]/);
+    assert.match(pgn, /\$2/);
+    assert.match(pgn, /\[%eval -1\.50\]/);
+    assert.match(pgn, /\[%clk 0:02:55\]/);
+    assert.match(pgn, /Хорошо \(очень\)/);
+    const rt = C.parseGame(pgn);
+    assert.deepEqual(rt.moves, g.moves);
+    assert.equal(rt.result, '1-0');
+  });
 });
