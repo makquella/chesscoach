@@ -1,10 +1,12 @@
 // Экран «Играть»: партия против Maia (Windows) или калиброванного Stockfish (веб-версия) с часами.
 import { Chess, DEFAULT_POSITION } from './lib/chess.js';
 import * as C from './core.js';
+import { why as explainWhy, gainOf } from './explain.js';
 import { maia, LEVELS, BROWSER } from './maia.js';
 import { dayKey } from './chesscom.js';
 
-const setup = { level: 0, side: 'w', tc: '' };
+const setup = { level: 0, side: 'w', tc: '', mode: 'normal' };
+const MODES = [['normal', 'Обычная'], ['coach', 'С тренером'], ['provoke', 'Провокатор']];
 const RANK = { 1100: 'p', 1200: 'p', 1300: 'n', 1400: 'n', 1500: 'b', 1600: 'b', 1700: 'r', 1800: 'r', 1900: 'q' };
 const CLOCKS = [['', 'Без часов'], ['180+2', '3+2'], ['300', '5 минут'], ['600', '10 минут'], ['900+10', '15+10']];
 
@@ -12,6 +14,24 @@ let D = null;
 let thinking = null;
 let clock = null;
 let cg = null;
+let coachHold = null; // { n, msg, best, tries }
+let coachTries = {};
+let lastBeforeEv = { key: '', ev: null };
+
+// Смещает веса ходов соперника в сторону тех, после которых игрок чаще ошибался (×2.5, с нормировкой).
+export function biasPolicy(policy, badReplies) {
+  if (!policy?.length || !badReplies) return policy || [];
+  const has = u => badReplies instanceof Set ? badReplies.has(u) : badReplies instanceof Map ? badReplies.has(u) : !!badReplies[u];
+  const raw = policy.map(([u, p]) => [u, Math.max(0, +p || 0) * (has(u) ? 2.5 : 1)]);
+  const sum = raw.reduce((s, x) => s + x[1], 0);
+  if (sum <= 0) return policy;
+  return raw.map(([u, w]) => [u, +(100 * w / sum).toFixed(2)]).sort((a, b) => b[1] - a[1]);
+}
+
+// Считается ли провал оценки грубым зевком для подсказки «Стоп!».
+export function isBlunderDrop(winBefore, winAfter) {
+  return (winBefore - winAfter) >= 15 && winBefore >= 25;
+}
 
 export function init(deps) { D = deps; }
 const $ = s => D.main.querySelector(s);
@@ -40,12 +60,39 @@ function drawClocks(P) {
   for (const c of ['w', 'b']) { const el = $('#ck-' + c); if (!el) continue; el.textContent = clkText(P.clk[c]); el.classList.toggle('on', clock?.side === c); el.classList.toggle('short', P.clk[c] < 2e4); }
 }
 
+// Забрать свой последний ход: вместе с ним уходят добавка на часах и запись времени в PGN.
+function takeBack(P) {
+  if (!P.moves.length) return;
+  if (P.tc && P.clks?.length) { P.clk[P.side] = Math.max(0, P.clk[P.side] - 1000 * (+P.tc.split('+')[1] || 0)); P.clks.pop(); }
+  P.moves.pop();
+}
 function played(P, uci) {
   if (P.tc) { const side = playPos().turn(); clockStop(); P.clk[side] += 1000 * (+P.tc.split('+')[1] || 0); P.clks.push(clkPgn(P.clk[side])); }
   P.moves.push(uci); D.save();
 }
 
-export function playPos() { const ch = new Chess(); for (const u of D.db().play.moves) ch.move(C.uciMove(u)); return ch; }
+export function playPos() {
+  const P = D.db().play;
+  const ch = P.start ? new Chess(P.start) : new Chess();
+  for (const u of P.moves) ch.move(C.uciMove(u));
+  return ch;
+}
+
+export function sparring(fen, side, opts = {}) {
+  const db = D.db();
+  coachHold = null; coachTries = {}; lastBeforeEv = { key: '', ev: null };
+  db.play = {
+    level: opts.level || D.heroLevel(),
+    side: side || fen.split(' ')[1] || 'w',
+    start: fen,
+    moves: [],
+    from: 0,
+    mode: opts.mode || 'coach',
+    at: Date.now(),
+    resigned: false,
+  };
+  D.save(); D.go('play');
+}
 
 export function playResult(ch) {
   const P = D.db().play, FOE = D.FOE;
@@ -100,18 +147,21 @@ export function renderSetup() {
   <div><h3>Уровень</h3><div class="lvls">${LEVELS.map(l => `<button data-l="${l}" class="${l === setup.level ? 'on' : ''}">${l}</button>`).join('')}</div></div>
   <div><h3>Твой цвет</h3><div class="opt">${[['w', 'Белые'], ['b', 'Чёрные'], ['r', 'Случайно']].map(([v, t]) => `<button data-s="${v}" class="${v === setup.side ? 'on' : ''}">${t}</button>`).join('')}</div></div>
   <div><h3>Часы</h3><div class="opt">${CLOCKS.map(([v, t]) => `<button data-tc="${v}" class="${v === setup.tc ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+  <div><h3>Режим</h3><div class="opt">${MODES.map(([v, t]) => `<button data-md="${v}" class="${v === setup.mode ? 'on' : ''}">${t}</button>`).join('')}</div></div>
   <button class="btn pri" id="start">Начать партию</button></div><aside aria-hidden="true"><i class="${RANK[setup.level]}"></i><b>${setup.level}</b></aside></div>`;
   main.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { setup.level = +b.dataset.l; renderSetup(); });
   main.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { setup.side = b.dataset.s; renderSetup(); });
   main.querySelectorAll('[data-tc]').forEach(b => b.onclick = () => { setup.tc = b.dataset.tc; renderSetup(); });
+  main.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { setup.mode = b.dataset.md; renderSetup(); });
   $('#start').onclick = () => {
     const ms = 1000 * parseInt(setup.tc);
-    db().play = { level: setup.level, side: setup.side === 'r' ? (Math.random() < .5 ? 'w' : 'b') : setup.side, moves: [], at: Date.now(), resigned: false, ...(setup.tc && { tc: setup.tc, clk: { w: ms, b: ms }, clks: [] }) };
+    coachHold = null; coachTries = {}; lastBeforeEv = { key: '', ev: null };
+    db().play = { level: setup.level, side: setup.side === 'r' ? (Math.random() < .5 ? 'w' : 'b') : setup.side, mode: setup.mode, moves: [], at: Date.now(), resigned: false, ...(setup.tc && { tc: setup.tc, clk: { w: ms, b: ms }, clks: [] }) };
     save(); renderPlay();
   };
 }
 
-function drawPlay() {
+function drawPlay(skipCoachN) {
   const { db, setBoard, col, arrow, rich, slab, save, sound, openGame, view, FOE } = D;
   const P = db().play, ch = playPos(), h = ch.history({ verbose: true }), last = h.at(-1), end = playResult(ch), mine = ch.turn() === P.side;
   setBoard(cg, ch.fen(), { last: last?.lan, orient: col(P.side), movable: mine && !end });
@@ -120,30 +170,91 @@ function drawPlay() {
   if (P.tc) { if (end) clockStop(); else if (h.length) clockRun(P, ch.turn()); drawClocks(P); }
   if (end && !P.over) { P.over = true; save(); if (!ch.isCheckmate()) sound.play('end'); }
   if (end) slab({ inv: true, big: end.big, label: end.why });
+  else if (coachHold && coachHold.n === P.moves.length) {
+    slab({ cls: 'blunder', big: 'Стоп!', label: 'Тренер на плече', text: `<p>${rich(coachHold.msg)}</p>` });
+  }
   else if (!last) slab({ big: mine ? 'Твой ход' : `Ходит ${FOE}`, label: P.side === 'w' ? 'Ты играешь белыми' : 'Ты играешь чёрными' });
   else { const t = theory(P, h, ch); slab({ inv: mine, big: san, label: mine ? (ch.inCheck() ? 'Тебе шах, твой ход' : BROWSER ? 'Соперник сходил, твой ход' : 'Maia сходила, твой ход') : BROWSER ? 'Соперник думает' : 'Maia думает', text: t ? `<p>${t}</p>` : '' }); }
   const el = $('#moves');
   el.innerHTML = h.map((m, i) => (i % 2 ? '' : `<span class="no num">${(i >> 1) + 1}</span>`) + `<span class="mv ${i === h.length - 1 ? 'on' : ''}"><span>${rich(C.fig(m.san))}</span></span>`).join('');
   el.scrollTop = el.scrollHeight;
   const a = $('#acts');
+  if (coachHold && coachHold.n === P.moves.length && !end) {
+    a.innerHTML = '<button class="pri" id="cretry">Переходить</button><button id="ckeep">Оставить ход</button>';
+    $('#cretry').onclick = () => { coachHold = null; takeBack(P); thinking = null; save(); drawPlay(); };
+    $('#ckeep').onclick = () => { const skip = P.moves.length; coachHold = null; drawPlay(skip); };
+    return;
+  }
   a.innerHTML = end ? `<button id="more">Новая партия</button>${h.length ? '<button class="pri" id="rev">Разобрать партию</button>' : ''}` : `${P.tc ? '' : `<button id="undo" ${h.length - (P.from || 0) < (mine ? 2 : 1) ? 'disabled' : ''}>Вернуть ход</button>`}<button id="gg">Сдаться</button>`;
   const on = (s, f) => { const b = $(s); if (b) b.onclick = f; };
-  on('#more', () => { db().play = null; save(); renderPlay(); });
-  on('#rev', () => { const g = playToGame(end.r); db().play = null; save(); openGame(g); });
-  on('#undo', () => { P.moves.splice(mine ? -2 : -1); thinking = null; save(); drawPlay(); });
-  on('#gg', () => { const b = $('#gg'); if (b.dataset.sure) { P.resigned = true; save(); drawPlay(); } else { b.dataset.sure = 1; b.textContent = 'Точно сдаться?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Сдаться'; } }, 3000); } });
-  if (!mine && !end) maiaMove(P);
+  on('#more', () => { coachHold = null; db().play = null; save(); renderPlay(); });
+  on('#rev', () => { const g = playToGame(end.r); coachHold = null; db().play = null; save(); openGame(g); });
+  on('#undo', () => { coachHold = null; P.moves.splice(mine ? -2 : -1); thinking = null; save(); drawPlay(); });
+  on('#gg', () => { const b = $('#gg'); if (b.dataset.sure) { coachHold = null; P.resigned = true; save(); drawPlay(); } else { b.dataset.sure = 1; b.textContent = 'Точно сдаться?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Сдаться'; } }, 3000); } });
+  if (mine && !end && P.mode === 'coach') cacheBeforeEval(P);
+  if (!mine && !end) maiaMove(P, skipCoachN);
 }
 
-async function maiaMove(P) {
+async function cacheBeforeEval(P) {
+  const pos = `fen ${P.start || DEFAULT_POSITION}` + (P.moves.length ? ' moves ' + P.moves.join(' ') : '');
+  if (lastBeforeEv.key === pos) return;
+  lastBeforeEv = { key: pos, ev: null };
+  const r = await D.engine.search({ pos, turn: P.side, movetime: 200, multipv: 1, live: true }).promise;
+  if (lastBeforeEv.key === pos && r?.[0]) lastBeforeEv.ev = r[0];
+}
+
+async function coachCheck(P, n) {
+  if (P.mode !== 'coach' || n < 1 || (coachTries[n] || 0) >= 2) return null;
+  const base = P.start || DEFAULT_POSITION;
+  const prevMoves = P.moves.slice(0, -1), prevKey = `fen ${base}` + (prevMoves.length ? ' moves ' + prevMoves.join(' ') : '');
+  let evBefore = lastBeforeEv.key === prevKey ? lastBeforeEv.ev : null;
+  if (!evBefore) {
+    const r0 = await D.engine.search({ pos: prevKey, turn: P.side, movetime: 250, multipv: 1, live: true }).promise;
+    evBefore = r0?.[0];
+  }
+  const ch = playPos(), h = ch.history({ verbose: true }), m = h.at(-1);
+  if (!evBefore || !m) return null;
+  const term = C.terminal(ch);
+  let evAfter = term;
+  if (!evAfter) {
+    const r1 = await D.engine.search({ pos: `fen ${base} moves ${P.moves.join(' ')}`, turn: ch.turn(), movetime: 250, multipv: 1, live: true }).promise;
+    evAfter = r1?.[0];
+  }
+  if (!evAfter) return null;
+  const wb = C.winFor(evBefore, P.side), wa = C.winFor(evAfter, P.side);
+  if (!isBlunderDrop(wb, wa)) return null;
+  coachTries[n] = (coachTries[n] || 0) + 1;
+  // Как в разборе партии: мат и материал считаем по линиям движка, а не подставляем наугад.
+  const sign = P.side === 'w' ? 1 : -1, mateOf = x => x?.mate != null ? x.mate * sign : null;
+  const ma = mateOf(evBefore), mb = mateOf(evAfter), line = evAfter.pv || [], best = evBefore.pv || [];
+  const res = explainWhy({
+    mvs: h, i: h.length - 1, phase: 1, line, best,
+    down: C.swing(m.after, line, P.side).v + gainOf(m), up: C.swing(m.before, best, P.side).v,
+    mateFor: mb < 0 && !(ma < 0) ? -mb : 0, mateHad: ma > 0 && ma <= 6 ? ma : 0,
+    wa: wb, wb: wa, drawn: evAfter.wp === 50, // в explain.why wa — шансы до хода, wb — после
+  });
+  const pct = res.text.includes('Шансы на победу') ? '' : ` Шансы упали с ${Math.round(wb)}% до ${Math.round(wa)}%.`;
+  return { n, msg: `${res.text}${pct} Попробуй найти ход лучше.` };
+}
+
+async function maiaMove(P, skipCoachN) {
   if (thinking?.P === P && thinking.n === P.moves.length) return;
   const { db, sleep, toast, view } = D;
-  const me = thinking = { P, n: P.moves.length }, wait = sleep(pace(P));
-  const pos = `fen ${DEFAULT_POSITION}` + (P.moves.length ? ' moves ' + P.moves.join(' ') : ''), p = BROWSER ? await weakMove(pos, P.level) : await maia.policy(P.level, pos);
+  const me = thinking = { P, n: P.moves.length };
+  if (P.mode === 'coach' && skipCoachN !== P.moves.length) {
+    const warn = await coachCheck(P, P.moves.length);
+    if (thinking !== me || db().play !== P || P.resigned) return;
+    if (warn) { thinking = null; coachHold = warn; if (view() === 'play') drawPlay(); return; }
+  }
+  const wait = sleep(pace(P));
+  const base = P.start || DEFAULT_POSITION;
+  const pos = `fen ${base}` + (P.moves.length ? ' moves ' + P.moves.join(' ') : '');
+  let p = BROWSER ? await weakMove(pos, P.level) : await maia.policy(P.level, pos);
   await wait;
   if (thinking !== me || db().play !== P || P.resigned) return;
   thinking = null;
   if (!p?.length) return toast('Maia не запустилась: ' + (maia.dead || 'нет ответа'));
+  if (P.mode === 'provoke' && D.badReplies) p = biasPolicy(p, D.badReplies());
   let c = p.filter(x => x[1] >= 2); if (!c.length) c = p.slice(0, 1);
   let r = Math.random() * c.reduce((s, x) => s + x[1], 0); const u = (c.find(x => (r -= x[1]) <= 0) || c[0])[0];
   played(P, u); if (view() === 'play') drawPlay();
@@ -172,6 +283,7 @@ export function playToGame(result) {
     ch.setHeader('TimeControl', P.tc); const h = ch.history(); while (ch.undo());
     h.forEach((s, i) => { ch.move(s); if (P.clks[i]) ch.setComment(`[%clk ${P.clks[i]}]`); });
   }
+  if (P.start && P.start !== DEFAULT_POSITION) { ch.setHeader('SetUp', '1'); ch.setHeader('FEN', P.start); }
   const g = C.parseGame(ch.pgn()); g.hero = P.side; g.added = Date.now();
   const existing = D.byId(g.id);
   if (existing) return existing;

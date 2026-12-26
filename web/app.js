@@ -1090,7 +1090,7 @@ function renderOpList() {
   R.bind(main);
 }
 // Репертуар из своих партий живёт в repertoire.js: передаём ему помощники отсюда.
-R.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, engine, sleep, openGame, back: () => { les = opn = null; main.scrollTop = 0; renderOpenings(); }, INTERVAL, DAY,
+R.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, engine, sleep, openGame, sparring: h => Play.sparring(h.fen, h.side, { mode: 'coach' }), back: () => { les = opn = null; main.scrollTop = 0; renderOpenings(); }, INTERVAL, DAY,
   mini: (el, fen, side, last, shapes) => Chessground(el, { fen, orientation: col(side), viewOnly: true, coordinates: false, animation: { enabled: false }, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : undefined, drawable: { enabled: false, brushes: BRUSH, autoShapes: shapes } }) });
 const weakest = () => { const st = new Map(COURSES.map(c => [c, opStats(c)])); return COURSES.filter(c => st.get(c).n >= 3 && c.lines.some((l, k) => opState(c, k) === 'new')).sort((a, b) => lost(st.get(b)) - lost(st.get(a)))[0]; };
 const lost = s => s.n - s.s;
@@ -1210,7 +1210,7 @@ document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dat
 Progress.init({ main, db: () => db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY });
 Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => Today.mark(k), jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
 Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, save, running: () => running, autoIds, FOE });
-Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, FOE });
+Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, badReplies: () => new Set(R.holes().map(h => h.last).filter(Boolean)), FOE });
 Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark: k => Today.mark(k), go, openBoard, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, sound, ico, cs });
 host.on('env', n => engine.start(+n));
 host.on('data', async s => {

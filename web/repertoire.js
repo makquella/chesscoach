@@ -89,13 +89,14 @@ export function section() {
   const list = holes().slice(0, 6), d = due(), any = H.db().games.some(own);
   const head = `<div class="hd"><h2>Мой репертуар</h2><span class="sp"></span>${d.length ? `<button class="btn pri" id="rprep">Повторить ${H.plural(d.length, 'позицию', 'позиции', 'позиций')}</button>` : ''}</div>`;
   if (!list.length) return `<section class="rpt">${head}<p class="mut">${any ? 'В разобранных партиях дебют без дыр: дорогих ошибок в первых ходах нет.' : 'Секция заполнится, когда разберёшь свои партии: здесь появятся позиции из твоих дебютов, где уходят очки.'}</p></section>`;
-  return `<section class="rpt">${head}<p class="mut">Позиции из твоих партий, где в дебюте теряется больше всего.</p><div class="rpl">${list.map((h, k) => `<div class="rph"><span class="mini"></span><span class="ot"><span class="mv1">${rich0(h.line || 'Начальная позиция')}</span><span>${blurb(h)}</span><span class="rst ${state(h)}">${{ new: 'Новая', due: 'Пора повторить', known: 'Выучена', wait: 'Скоро повтор' }[state(h)]}</span><button class="btn" data-rp="${k}">Тренировать</button></span></div>`).join('')}</div></section>`;
+  return `<section class="rpt">${head}<p class="mut">Позиции из твоих партий, где в дебюте теряется больше всего.</p><div class="rpl">${list.map((h, k) => `<div class="rph"><span class="mini"></span><span class="ot"><span class="mv1">${rich0(h.line || 'Начальная позиция')}</span><span>${blurb(h)}</span><span class="rst ${state(h)}">${{ new: 'Новая', due: 'Пора повторить', known: 'Выучена', wait: 'Скоро повтор' }[state(h)]}</span><span class="row" style="gap:8px"><button class="btn" data-rp="${k}">Тренировать</button>${H.sparring ? `<button class="btn" data-rsp="${k}">Сыграть</button>` : ''}</span></span></div>`).join('')}</div></section>`;
 }
 const rich0 = s => H.rich(C.fig(s));
 export function bind(root) {
   const list = holes().slice(0, 6);
   root.querySelectorAll('.rph').forEach((el, k) => { const h = list[k]; H.mini(el.firstChild, h.fen, h.side, h.last, [H.arrow(h.usual.lan, 'foe')]); });
   root.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => train(list[+b.dataset.rp]));
+  root.querySelectorAll('[data-rsp]').forEach(b => b.onclick = () => H.sparring(list[+b.dataset.rsp]));
   const r = root.querySelector('#rprep'); if (r) r.onclick = () => { const d = due(); train(d[0], d.slice(1)); };
 }
 
