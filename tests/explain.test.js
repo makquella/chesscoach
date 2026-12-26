@@ -105,3 +105,8 @@ describe('explain: idea and why', () => {
     assert.match(res.text, /ферз/i);
   });
 });
+
+it('рокировка с шахом — не вскрытый шах', () => {
+  const m = E.motif('5k2/8/8/8/8/8/8/4K2R w K - 0 1', 'e1g1');
+  assert.ok(!m || m.kind !== 'disc', 'рокировка помечена как вскрытый шах');
+});

@@ -1495,12 +1495,13 @@ async function maiaMove(P) {
 // Веб-версия: Maia нет, играет Stockfish с калиброванной силой (UCI_Elo для 1320+, Skill Level ниже).
 // Ответ в том же виде, что у Maia: [[ход, вес], …].
 async function weakMove(pos, level) {
-  const me = playPos().turn(), mpv = level >= 1320 ? 1 : 3;
-  const r = await engine.search({ pos, turn: me, movetime: 300, multipv: mpv, elo: level, live: true }).promise; // вперёд очереди фонового разбора
+  // Сила задаётся самим движком (UCI_Elo от 1320, ниже Skill Level), поэтому берём его итоговый ход из bestmove:
+  // лучшие линии из info считаются в полную силу. MultiPV 4 нужен Skill Level, чтобы было из чего выбирать.
+  const me = playPos().turn();
+  const r = await engine.search({ pos, turn: me, movetime: 300, multipv: level >= 1320 ? 1 : 4, elo: level, live: true }).promise; // вперёд очереди фонового разбора
   if (!r?.length) return null;
-  if (mpv === 1) return r[0].pv?.[0] ? [[r[0].pv[0], 100]] : null;
-  const best = C.winFor(r[0], me), t = 4 + (1320 - level) / 40;
-  return r.filter(l => l.pv?.[0]).map(l => [l.pv[0], 100 * Math.exp((C.winFor(l, me) - best) / t)]);
+  const u = r.best && r.best !== '(none)' ? r.best : r[0].pv?.[0];
+  return u ? [[u, 100]] : null;
 }
 // Сколько Maia думает: с часами она, как человек, тратит долю остатка и ускоряется, когда времени мало.
 function pace(P) {
