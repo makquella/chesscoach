@@ -418,7 +418,7 @@ async function analyse(g, preset) {
 }
 function jobLabel() {
   const bp = bulkProgress();
-  $('#job').textContent = running ? (bp ? `Разбор всех: ${bp.done + 1} из ${bp.total}, позиция ${running.i} из ${running.n}` : `Разбираю ${running.i} из ${running.n}` + (queue.length ? `, в очереди ${queue.length}` : '')) : '';
+  $('#job').textContent = running ? (bp && bulk?.ids.includes(running.id) ? `Разбор всех: ${bp.done + 1} из ${bp.total}, позиция ${running.i} из ${running.n}` : `Разбираю ${running.i} из ${running.n}` + (queue.length ? `, в очереди ${queue.length}` : '')) : '';
   const b = $('#jobbar'); b.classList.toggle('on', !!running); if (running) b.style.setProperty('--p', 100 * running.i / running.n + '%');
   const w = $('.ac.run'); if (w && running) w.textContent = Math.round(100 * running.i / running.n) + '%';
   $('#due').textContent = duePuzzles().length + dueTacs().length || ''; $('#dueop').textContent = dueLines().length + R.due().length + Traps.due().length || ''; $('#dueeg').textContent = Endings.dueEndings().length || '';
