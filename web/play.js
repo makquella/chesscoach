@@ -1,7 +1,7 @@
 // Экран «Играть»: партия против Maia (Windows) или калиброванного Stockfish (веб-версия) с часами.
 import { Chess, DEFAULT_POSITION } from './lib/chess.js';
 import * as C from './core.js';
-import { why as explainWhy } from './explain.js';
+import { why as explainWhy, gainOf } from './explain.js';
 import { maia, LEVELS, BROWSER } from './maia.js';
 import { dayKey } from './chesscom.js';
 
@@ -60,6 +60,12 @@ function drawClocks(P) {
   for (const c of ['w', 'b']) { const el = $('#ck-' + c); if (!el) continue; el.textContent = clkText(P.clk[c]); el.classList.toggle('on', clock?.side === c); el.classList.toggle('short', P.clk[c] < 2e4); }
 }
 
+// Забрать свой последний ход: вместе с ним уходят добавка на часах и запись времени в PGN.
+function takeBack(P) {
+  if (!P.moves.length) return;
+  if (P.tc && P.clks?.length) { P.clk[P.side] = Math.max(0, P.clk[P.side] - 1000 * (+P.tc.split('+')[1] || 0)); P.clks.pop(); }
+  P.moves.pop();
+}
 function played(P, uci) {
   if (P.tc) { const side = playPos().turn(); clockStop(); P.clk[side] += 1000 * (+P.tc.split('+')[1] || 0); P.clks.push(clkPgn(P.clk[side])); }
   P.moves.push(uci); D.save();
@@ -175,7 +181,7 @@ function drawPlay(skipCoachN) {
   const a = $('#acts');
   if (coachHold && coachHold.n === P.moves.length && !end) {
     a.innerHTML = '<button class="pri" id="cretry">Переходить</button><button id="ckeep">Оставить ход</button>';
-    $('#cretry').onclick = () => { coachHold = null; P.moves.pop(); thinking = null; save(); drawPlay(); };
+    $('#cretry').onclick = () => { coachHold = null; takeBack(P); thinking = null; save(); drawPlay(); };
     $('#ckeep').onclick = () => { const skip = P.moves.length; coachHold = null; drawPlay(skip); };
     return;
   }
@@ -218,12 +224,17 @@ async function coachCheck(P, n) {
   const wb = C.winFor(evBefore, P.side), wa = C.winFor(evAfter, P.side);
   if (!isBlunderDrop(wb, wa)) return null;
   coachTries[n] = (coachTries[n] || 0) + 1;
+  // Как в разборе партии: мат и материал считаем по линиям движка, а не подставляем наугад.
+  const sign = P.side === 'w' ? 1 : -1, mateOf = x => x?.mate != null ? x.mate * sign : null;
+  const ma = mateOf(evBefore), mb = mateOf(evAfter), line = evAfter.pv || [], best = evBefore.pv || [];
   const res = explainWhy({
-    mvs: h, i: h.length - 1, phase: 1,
-    line: evAfter.pv || [], best: evBefore.pv || [],
-    down: -2, up: 0, mateFor: 0, mateHad: 0, wa: wb, wb: wa, drawn: evAfter.wp === 50,
+    mvs: h, i: h.length - 1, phase: 1, line, best,
+    down: C.swing(m.after, line, P.side).v + gainOf(m), up: C.swing(m.before, best, P.side).v,
+    mateFor: mb < 0 && !(ma < 0) ? -mb : 0, mateHad: ma > 0 && ma <= 6 ? ma : 0,
+    wa: wb, wb: wa, drawn: evAfter.wp === 50, // в explain.why wa — шансы до хода, wb — после
   });
-  return { n, msg: `${res.text} Шансы упали с ${Math.round(wb)}% до ${Math.round(wa)}%. Попробуй найти ход лучше.` };
+  const pct = res.text.includes('Шансы на победу') ? '' : ` Шансы упали с ${Math.round(wb)}% до ${Math.round(wa)}%.`;
+  return { n, msg: `${res.text}${pct} Попробуй найти ход лучше.` };
 }
 
 async function maiaMove(P, skipCoachN) {
