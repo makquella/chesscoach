@@ -11,6 +11,7 @@ import { OPENINGS } from './openings.js';
 import * as T from './tactics.js';
 import { sound } from './sound.js';
 import * as Tm from './time.js';
+import * as Fusion from './fusion.js';
 import * as R from './repertoire.js';
 import * as Rush from './rush.js';
 import * as Backup from './backup.js';
@@ -384,7 +385,8 @@ function anlTick() {
 }
 function drawReport() {
   const an = cur.an, name = an.opening?.[1] || 'Партия разобрана';
-  slab({ inv: true, html: `<div class="rep"><h2>${esc(name)}</h2><div class="two">${['w', 'b'].map(c => `<div><b>${an.acc[c] ?? '–'}</b><span>Точность, ${c === 'w' ? 'белые' : 'чёрные'}</span></div>`).join('')}</div></div>` });
+  const tc = Fusion.timeVsComplexity(cur);
+  slab({ inv: true, html: `<div class="rep"><h2>${esc(name)}</h2><div class="two">${['w', 'b'].map(c => `<div><b>${an.acc[c] ?? '–'}</b><span>Точность, ${c === 'w' ? 'белые' : 'чёрные'}</span></div>`).join('')}</div>${tc?.text ? `<p class="mut" style="margin-top:8px">${esc(tc.text)}</p>` : ''}</div>` });
 }
 function update() {
   if (!$('#board')) return;
@@ -437,8 +439,40 @@ function drawEval() {
   if (atReport()) return drawCounts(el);
   const fen = position().fen, ls = e?.lines || [];
   const hum = humanRow(fen);
-  el.innerHTML = (ls.length ? ls.map((l, n) => `<button class="ln" data-n="${n}" title="Показать на доске. Глубина ${l.depth}"><b class="num ${C.win(l) >= 50 ? 'w' : ''}">${C.evText(l)}</b><span>${rich(C.numbered(fen, C.pvSans(fen, l.pv, 9)))}</span></button>`).join('') : `<div class="mut">${e?.wp != null ? 'Партия окончена' : 'Считаю…'}</div>`) + hum;
+  const canTrap = !maia.dead && ls.length >= 2 && !e?.wp;
+  const trapBtn = canTrap ? `<div class="hum" style="justify-content:space-between"><span class="mut">Практическая проверка (Maia × Stockfish)</span><button class="lnk" id="trap">Ловушки</button></div><div id="trapout"></div>` : '';
+  el.innerHTML = (ls.length ? ls.map((l, n) => `<button class="ln" data-n="${n}" title="Показать на доске. Глубина ${l.depth}"><b class="num ${C.win(l) >= 50 ? 'w' : ''}">${C.evText(l)}</b><span>${rich(C.numbered(fen, C.pvSans(fen, l.pv, 9)))}</span></button>`).join('') : `<div class="mut">${e?.wp != null ? 'Партия окончена' : 'Считаю…'}</div>`) + hum + trapBtn;
   el.querySelectorAll('.ln').forEach(b => b.onclick = () => playLine(ls[b.dataset.n].pv));
+  if ($('#trap')) $('#trap').onclick = () => scanTraps(fen, ls.slice(0, 3));
+}
+async function scanTraps(fen, ls) {
+  const out = $('#trapout'), btn = $('#trap'); if (!out || !btn) return;
+  btn.disabled = true; btn.textContent = 'Считаю…';
+  const k0 = posCmd(), side = fen.split(' ')[1], ch = new Chess(fen), cands = [];
+  for (const l of ls) {
+    const uci = l.pv?.[0]; if (!uci) continue;
+    let m; try { m = ch.move(C.uciMove(uci)); } catch { continue; }
+    const p = await maia.policy(sideLevel(cur, ch.turn()), `${k0.includes(' moves ') ? k0 + ' ' + uci : k0 + ' moves ' + uci}`);
+    const replies = [];
+    for (const [ru, pct] of (p || []).slice(0, 3)) {
+      let rm; try { rm = ch.move(C.uciMove(ru)); } catch { continue; }
+      const t = C.terminal(ch);
+      let winAfter = t ? C.winFor(t, side) : C.winFor(l, side);
+      if (!t) {
+        const res = await engine.search({ pos: 'fen ' + ch.fen(), turn: ch.turn(), movetime: 120, multipv: 1, live: true }).promise;
+        if (posCmd() !== k0) { ch.undo(); ch.undo(); return; }
+        if (res?.[0]) winAfter = C.winFor(res[0], side);
+      }
+      replies.push({ uci: ru, san: rm.san, pct, winAfter });
+      ch.undo();
+    }
+    cands.push({ uci, san: m.san, sfWin: C.winFor(l, side), replies });
+    ch.undo();
+  }
+  if (posCmd() !== k0 || !$('#trapout')) return;
+  const ranked = Fusion.trapScore(cands), top = ranked.find(x => x.trap) || ranked[0];
+  btn.disabled = false; btn.textContent = 'Ловушки';
+  out.innerHTML = ranked.map(x => `<div class="fus-row ${x.trap ? 'trap' : ''}"><b>${rich(C.fig(x.san))}</b><span class="num mut">SF ${Math.round(x.sfWin)}% → вживую ${Math.round(x.humanWin)}%</span>${x.trap ? `<em>Ловушка: ошибаются ${x.blunderPct}%</em>` : ''}</div>`).join('') || (top ? '' : '<p class="mut">Недостаточно данных.</p>');
 }
 // Строка «что сыграли бы люди»: для ходов партии она уже посчитана, для своих вариантов спрашиваем Maia на ходу.
 let humLive = { key: '' };
@@ -476,8 +510,9 @@ function drawCoach(note, m) {
   if (!cur.an) return drawProgress();
   if (!note) return drawReport();
   const hu = cur.an.mz ? humanText(note, cur.an.mz[m.color]) : '', pv = C.isBad(note.cls) && cur.an.ev[ply].lines?.[0]?.pv;
-  const tn = Tm.note(cur, ply - 1);
-  slab({ cls: note.cls, big: rich(C.fig(m.san)), label: C.CLS[note.cls].name, text: `<p>${rich(note.text)}</p>` + (tn ? `<p>${esc(tn)}</p>` : '') + (hu ? `<p>${hu}</p>` : note.theme && C.isSerious(note.cls) ? `<p class="tipx">${C.tip(note.theme, ply)}</p>` : ''),
+  const tn = Tm.note(cur, ply - 1), fx = Fusion.complexity(cur.an.ev[ply - 1], note, m.color);
+  const fbadge = fx.tag ? `<p class="fus-tag ${fx.tag}"><b>${esc(fx.label)}:</b> ${esc(fx.detail)}</p>` : '';
+  slab({ cls: note.cls, big: rich(C.fig(m.san)), label: C.CLS[note.cls].name, text: `<p>${rich(note.text)}</p>` + fbadge + (tn ? `<p>${esc(tn)}</p>` : '') + (hu ? `<p>${hu}</p>` : note.theme && C.isSerious(note.cls) ? `<p class="tipx">${C.tip(note.theme, ply)}</p>` : ''),
     more: pv ? `<button class="btn demo" id="demo">${ico('next')}На доске</button>` : '' });
   if (pv) $('#demo').onclick = () => demo(m, cur.an.ev[ply]);
 }
@@ -514,7 +549,7 @@ function drawGraph() {
   const ev = an ? an.ev : run.ev, n = cur.moves.length, mvs = C.replay(cur); let k = 0; while (k <= n && !ev[k]) k++;
   const x = i => 100 * i / n, pts = []; for (let i = k; i <= n; i++) pts.push([x(i), 100 - C.win(ev[i])]);
   el.innerHTML = `<div class="graph" role="img" aria-label="График шансов белых по ходам"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${pts.length ? `<path style="fill:var(--gw)" d="M${x(k)} 100 ${pts.map(p => 'L' + p.join(' ')).join('')} L100 100Z"/>` : ''}<path stroke="#8d8d92" stroke-width="1" stroke-dasharray="3 4" vector-effect="non-scaling-stroke" d="M0 50H100"/></svg>${k ? `<span class="todo" style="width:${Math.min(100, x(k))}%"></span>` : ''}
-  ${an ? an.notes.map((q, i) => LOUD.has(q.cls) && q.cls !== 'inaccuracy' ? `<span class="dot" style="left:${pts[i + 1][0]}%;top:${Math.min(91, Math.max(9, pts[i + 1][1]))}%;background:${C.CLS[q.cls].c}"></span>` : '').join('') : ''}<span class="hov"></span><span class="cur" style="left:${x(ply)}%"></span></div>${Tm.bars(cur)}`;
+  ${an ? an.notes.map((q, i) => LOUD.has(q.cls) && q.cls !== 'inaccuracy' ? `<span class="dot" style="left:${pts[i + 1][0]}%;top:${Math.min(91, Math.max(9, pts[i + 1][1]))}%;background:${C.CLS[q.cls].c}"></span>` : Fusion.complexity(an.ev[i], q, mvs[i].color).tag === 'critical' ? `<span class="cdot" style="left:${pts[i + 1][0]}%" title="Критическая точка"></span>` : '').join('') : ''}<span class="hov"></span><span class="cur" style="left:${x(ply)}%"></span></div>${Tm.bars(cur)}`;
   if (an) hover(el.firstElementChild, n, i => (i ? `${C.numbered(mvs[i - 1].before, [mvs[i - 1].san])}, ${C.CLS[an.notes[i - 1].cls].name.toLowerCase()}, ` : 'Начало, ') + C.evText(an.ev[i]) + (i ? Tm.took(cur, i - 1) : ''), i => { ply = i; if (vari) { vari = null; drawMoves(); } update(); });
 }
 function hover(el, n, text, click) {

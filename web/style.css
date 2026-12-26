@@ -489,3 +489,9 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 .flt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
 .flt input[type=text]{flex:1;min-width:160px;padding:6px 10px;border-width:1.5px;font-size:13.5px}
 .flt .opt button{padding:5px 10px;font-size:13px;border-width:1.5px}
+/* Stockfish × Maia fusion */
+.fus-tag{font-size:13px;margin-top:4px;opacity:.95}
+.fus-tag.computer{opacity:.85}
+.fus-row{display:flex;align-items:center;gap:10px;padding:4px 18px;font-size:13px;border-top:1px solid var(--line)}
+.fus-row.trap em{margin-left:auto;font-style:normal;font-weight:700}
+.graph .cdot{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.28;pointer-events:none}

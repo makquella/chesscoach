@@ -27,7 +27,7 @@ const FROM = { hung: 'hc', guard: 'g', ignored: 'c', fork: 'f', pin: 'ps', disc:
 
 let list = null;
 export async function load() {
-  list ||= (await (await fetch('tactics.txt')).text()).trim().split('\n').map(l => { const [id, fen, mv, r, k] = l.split('|'); return { id, fen: fen + ' 0 1', mv: mv.split(' '), r: +r, k }; });
+  list ||= (await (await fetch('tactics.txt')).text()).trim().split(/\r?\n/).map(l => { const [id, fen, mv, r, k] = l.split('|'); return { id, fen: fen + ' 0 1', mv: mv.split(' '), r: +r, k: (k || '').trim() }; });
   return list;
 }
 export const byId = id => list?.find(p => p.id === id);
