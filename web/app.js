@@ -17,6 +17,7 @@ import * as R from './repertoire.js';
 import * as Rush from './rush.js';
 import * as Calc from './calc.js';
 import * as Traps from './traps.js';
+import * as Voice from './voice.js';
 import * as Xai from './xai.js';
 import * as AiCoach from './aicoach.js';
 import * as Backup from './backup.js';
@@ -365,8 +366,10 @@ const evalNow = () => vari?.idx || !cur.an ? live : cur.an.ev[ply];
 const atReport = () => !!cur.an && ply === 0 && !vari;
 
 // Плашка вердикта: главный элемент экрана разбора и тренировки.
-function slab({ big = '', label = '', text = '', cls, inv, more = '', html }) {
+// say: true — прочитать слайд вслух, строка — прочитать её (если голос тренера включён).
+function slab({ big = '', label = '', text = '', cls, inv, more = '', html, say }) {
   const el = $('#coach'); if (!el) return;
+  if (say) Voice.say(say === true ? [big, label, text].filter(Boolean).join('. ') : say);
   const tall = el.classList.contains('tall'), loud = cls && (LOUD.has(cls) || cls === 'win'), c = cls === 'win' ? C.CLS.best.c : loud ? C.CLS[cls].c : '';
   const len = big.replace(/<i[^>]*><\/i>/g, 'Ж').replace(/<[^>]+>|&#\d+;/g, '').length;
   el.className = (tall ? 'slab tall' : 'slab') + (loud ? ' loud' : inv ? ' inv' : ''); el.style.setProperty('--c', c);
@@ -615,7 +618,7 @@ function drawCoach(note, m) {
   const hu = cur.an.mz ? humanText(note, cur.an.mz[m.color]) : '', pv = C.isBad(note.cls) && cur.an.ev[ply].lines?.[0]?.pv;
   const tn = Tm.note(cur, ply - 1), fx = Fusion.complexity(cur.an.ev[ply - 1], note, m.color);
   const fbadge = fx.tag ? `<p class="fus-tag ${fx.tag}"><b>${esc(fx.label)}:</b> ${esc(fx.detail)}</p>` : '';
-  slab({ cls: note.cls, big: rich(C.fig(m.san)), label: C.CLS[note.cls].name, text: `<p>${rich(note.text)}</p>` + fbadge + (tn ? `<p>${esc(tn)}</p>` : '') + (hu ? `<p>${hu}</p>` : note.theme && C.isSerious(note.cls) ? `<p class="tipx">${C.tip(note.theme, ply)}</p>` : ''),
+  slab({ say: `${rich(C.fig(m.san))}. ${C.CLS[note.cls].name}. ${rich(note.text)}`, cls: note.cls, big: rich(C.fig(m.san)), label: C.CLS[note.cls].name, text: `<p>${rich(note.text)}</p>` + fbadge + (tn ? `<p>${esc(tn)}</p>` : '') + (hu ? `<p>${hu}</p>` : note.theme && C.isSerious(note.cls) ? `<p class="tipx">${C.tip(note.theme, ply)}</p>` : ''),
     more: pv ? `<button class="btn demo" id="demo">${ico('next')}На доске</button>` : '' });
   if (pv) $('#demo').onclick = () => demo(m, cur.an.ev[ply]);
 }
@@ -885,7 +888,7 @@ addEventListener('dragleave', e => { if (!e.relatedTarget) dz(false); });
 addEventListener('drop', e => { dz(false); if (e.dataTransfer.files.length) { e.preventDefault(); readFiles(e.dataTransfer.files); } });
 
 function settings() {
-  const opt = (k, v, t, extra = '') => `<button data-${k}="${v}" class="${db[{ th: 'theme', bd: 'board', pr: 'preset', dv: 'device', au: 'auto', sn: 'sound' }[k]] === v ? 'on' : ''}" ${extra}>${t}</button>`;
+  const opt = (k, v, t, extra = '') => `<button data-${k}="${v}" class="${db[{ th: 'theme', bd: 'board', pr: 'preset', dv: 'device', au: 'auto', sn: 'sound', vo: 'voice' }[k]] === v ? 'on' : ''}" ${extra}>${t}</button>`;
   const d = dialog(`<h2>Настройки</h2><div class="set"><div><h3>Тема</h3><div class="opt">${opt('th', 'white', 'Белые')}${opt('th', 'black', 'Чёрные')}${opt('th', 'auto', BROWSER ? 'Как в системе' : 'Как в Windows')}</div></div>
   <div><h3>Доска</h3><div class="opt bd">${Object.entries(BOARDS).map(([k, n]) => opt('bd', k, '', `data-board="${k}" aria-label="${n}" title="${n}"`)).join('')}</div></div>
   <div><h3>Глубина разбора, секунд на ход</h3><div class="opt">${Object.entries(PRESETS).filter(([k]) => k !== 'phone' || BROWSER || db.preset === k).map(([k, [n, ms]]) => opt('pr', k, `${n}, ${String(ms / 1000).replace('.', ',')}`)).join('')}</div></div>
@@ -893,6 +896,7 @@ function settings() {
   <div><h3>С какими игроками тебя сравнивать</h3><select id="lvl"><option value="auto">По рейтингу из партии</option>${LEVELS.map(l => `<option ${db.level == l ? 'selected' : ''}>${l}</option>`).join('')}</select><p class="mut" style="margin-top:6px">Maia училась на партиях Lichess, там рейтинг обычно выше, чем на chess.com. Если сравнение не похоже на правду, выбери уровень сам.</p></div>`}
   <div><h3>Новые партии с chess.com${db.liNick ? ' и Lichess' : ''}</h3><div class="opt">${opt('au', true, 'Разбирать сразу')}${opt('au', false, 'Только вручную')}</div></div>
   <div><h3>Звуки доски</h3><div class="opt">${opt('sn', true, 'Включены')}${opt('sn', false, 'Выключены')}</div></div>
+  ${Voice.supported() ? `<div><h3>Голос тренера</h3><div class="opt">${opt('vo', true, 'Включён')}${opt('vo', false, 'Выключен')}</div><p class="mut" style="margin-top:6px">${db.voice && !Voice.hasRussian() ? 'Русского голоса в системе не нашлось, читаю голосом по умолчанию. Русский голос добавляется в настройках языка системы.' : 'Читает вслух разбор ходов, решения задач и предупреждения тренера в партии.'}</p></div>` : ''}
   <div><h3>Ник на Lichess</h3><input type="text" id="linick" value="${esc(db.liNick || '')}" placeholder="Необязательно" autocomplete="off" spellcheck="false"><p class="mut" style="margin-top:6px">${li.error ? esc(li.error) : 'Партии за два месяца лягут в тот же календарь, что и chess.com.'}</p></div>
   <div><h3>Мои ники через запятую</h3><input type="text" id="nicks" value="${esc(db.nicks.join(', '))}" spellcheck="false"><p class="mut" style="margin-top:6px">По ним программа понимает, где твои ходы.</p></div>
   <div><h3>ИИ-тренер (необязательно)</h3><div class="opt"><button data-aim="off" class="${(db.ai?.mode || 'off') === 'off' ? 'on' : ''}">Выкл</button><button data-aim="ollama" class="${db.ai?.mode === 'ollama' ? 'on' : ''}">Ollama</button><button data-aim="openai" class="${db.ai?.mode === 'openai' ? 'on' : ''}">OpenAI API</button></div>${db.ai?.mode && db.ai.mode !== 'off' ? `<div class="ai-cfg"><input type="text" id="aiurl" placeholder="${esc(AiCoach.DEFAULTS[db.ai.mode]?.url || '')}" value="${esc(db.ai.url || '')}" spellcheck="false"><input type="text" id="aimod" placeholder="${esc(AiCoach.DEFAULTS[db.ai.mode]?.model || '')}" value="${esc(db.ai.model || '')}" spellcheck="false">${db.ai.mode === 'openai' ? `<input type="password" id="aikey" placeholder="API-ключ (хранится только локально)" value="${esc(db.ai.key || '')}" autocomplete="off">` : ''}</div>` : ''}<p class="mut" style="margin-top:6px">По умолчанию выключен. Ключ не попадает в резервные копии.</p></div>
@@ -905,6 +909,7 @@ function settings() {
   d.querySelectorAll('[data-dv]').forEach(b => b.onclick = () => { db.device = b.dataset.dv; maia.use(db.device); again(); });
   d.querySelectorAll('[data-au]').forEach(b => b.onclick = () => { db.auto = b.dataset.au === 'true'; again(); if (db.auto) { autoNew(); autoResume(); } });
   d.querySelectorAll('[data-sn]').forEach(b => b.onclick = () => { sound.on = db.sound = b.dataset.sn === 'true'; again(); sound.play('move'); });
+  d.querySelectorAll('[data-vo]').forEach(b => b.onclick = () => { db.voice = b.dataset.vo === 'true'; Voice.setOn(db.voice); save(); again(); if (db.voice) Voice.say('Голос тренера включён.'); });
   if ($('#lvl')) $('#lvl').onchange = e => { db.level = e.target.value; save(); backfill(cur?.free ? null : cur); };
   $('#linick').onchange = e => {
     const n = e.target.value.trim();
@@ -927,7 +932,7 @@ function settings() {
   const restore = (next, msg) => {
     const nick = db.ccNick, lin = db.liNick; db = next; queue = [];
     for (const g of db.games) if (g.an) saveGame(g);
-    save(); applyTheme(); maia.use(db.device); sound.on = db.sound;
+    save(); applyTheme(); maia.use(db.device); sound.on = db.sound; Voice.setOn(db.voice);
     d.close(); go(view === 'review' ? 'library' : view); toast(msg);
     if ((db.ccNick || '') !== (nick || '')) connect(db.ccNick || '', ccChanged);
     if ((db.liNick || '') !== (lin || '')) liConnect(db.liNick || '', ccChanged);
@@ -1033,7 +1038,7 @@ function endTrain(ok, mv) {
   const u = best(), sol = C.pvSans(m.before, p.g.an.ev[p.i].lines[0].pv, 6), sans = C.numbered(m.before, sol);
   if (mv) setBoard(cg, mv.after, { last: mv.lan, orient: col(tr.me), movable: false, shapes: [badgeShape(mv.to, mv.lan === u ? 'best' : 'excellent')] });
   else setBoard(cg, m.before, { orient: col(tr.me), movable: false, shapes: [arrow(u)] });
-  slab({ cls: ok ? 'win' : undefined, big: rich(C.fig(mv ? mv.san : sol[0])), label: ok ? 'Верно!' : 'Было сильнее', text: `${p.n.text.includes(sans.slice(0, 14)) ? '' : `<p>${rich(sans)}</p>`}<p>О ходе ${rich(C.fig(m.san))} из партии: ${rich(p.n.text[0].toLowerCase() + p.n.text.slice(1))}</p><p class="tipx">${clean ? 'Повторим через ' + plural(INTERVAL[box], 'день', 'дня', 'дней') + '.' : 'Повторим через 10 минут.'}</p>` });
+  slab({ say: true, cls: ok ? 'win' : undefined, big: rich(C.fig(mv ? mv.san : sol[0])), label: ok ? 'Верно!' : 'Было сильнее', text: `${p.n.text.includes(sans.slice(0, 14)) ? '' : `<p>${rich(sans)}</p>`}<p>О ходе ${rich(C.fig(m.san))} из партии: ${rich(p.n.text[0].toLowerCase() + p.n.text.slice(1))}</p><p class="tipx">${clean ? 'Повторим через ' + plural(INTERVAL[box], 'день', 'дня', 'дней') + '.' : 'Повторим через 10 минут.'}</p>` });
   $('#acts').innerHTML = `<button id="og">Открыть партию</button><button class="pri" id="nx">${Today.planned('m') ? 'К плану' : 'Дальше'}</button>`;
   $('#nx').onclick = () => Today.planned('m') ? go('today') : renderMist(); $('#nx').focus({ focusVisible: false }); $('#og').onclick = () => openGame(p.g, p.i + 1);
 }
@@ -1152,7 +1157,7 @@ function tacEnd(ok, u) {
   run.log.push(clean); Today.mark('t'); jobLabel(); tacLog(); $('#myr').textContent = st.r;
   const sol = t.p.mv.slice(1), first = new Chess(t.start).move(C.uciMove(sol[0])), i1 = C.idea(t.start, sol[0], 1), names = [...t.p.k].map(k => T.KINDS[k].name);
   setBoard(cg, t.ch.fen(), { last: u?.lan, orient: col(t.me), movable: false, shapes: u && u.color === t.me ? [badgeShape(u.to, 'best')] : [] });
-  slab({ cls: ok ? 'win' : undefined, big: rich(C.fig(first.san)), label: `${clean ? 'Верно!' : ok ? 'Решено, но не сразу.' : 'Вот решение.'}${t.d ? ` Рейтинг ${t.d > 0 ? '+' : '−'}${Math.abs(t.d)}` : ''}`,
+  slab({ say: true, cls: ok ? 'win' : undefined, big: rich(C.fig(first.san)), label: `${clean ? 'Верно!' : ok ? 'Решено, но не сразу.' : 'Вот решение.'}${t.d ? ` Рейтинг ${t.d > 0 ? '+' : '−'}${Math.abs(t.d)}` : ''}`,
     text: `<p>${i1 ? rich(C.fig(first.san)) + ' ' + rich(C.fig(i1)) + '. ' : ''}${sol.length > 1 ? 'Решение: ' + rich(C.numbered(t.start.replace(/\d+$/, '1'), C.pvSans(t.start, sol, 12))) : ''}</p><p class="tipx">${names.length > 1 ? 'Темы' : 'Тема'}: ${names.map(n => n[0].toLowerCase() + n.slice(1)).join(', ')}. ${when}</p>` });
   $('#acts').innerHTML = `<button id="og">Разобрать на доске</button><button class="pri" id="nx">${Today.planned('t') ? 'К плану' : 'Следующая'}</button>`;
   $('#og').onclick = () => openBoard(t.start); $('#nx').onclick = () => Today.planned('t') ? go('today') : nextTac(); $('#nx').focus({ focusVisible: false });
@@ -1317,7 +1322,7 @@ addEventListener('beforeunload', () => { if (Play.hasClock()) Play.clockStop(); 
 
 function render() { ({ today: Today.renderToday, library: renderLibrary, play: Play.renderPlay, openings: renderOpenings, endings: Endings.renderEndings, review: renderReview, train: renderTrain, progress: Progress.renderProgress })[view](); }
 function go(v) {
-  view = v; stopLive(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); Traps.stop(); demoId++; $('.tip').style.display = 'none';
+  view = v; stopLive(); Voice.stop(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); Traps.stop(); demoId++; $('.tip').style.display = 'none';
   if (byMouse) main.focus({ preventScroll: true });
   document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   main.scrollTop = 0; render(); jobLabel();
@@ -1339,7 +1344,7 @@ host.on('data', async s => {
   if (!db.ai) db.ai = { ...AiCoach.DEFAULT_AI };
   if (BROWSER && !db.pset && db.preset === 'normal') db.preset = 'phone'; // глубину сам не выбирал — в браузере быстрее
   if (!PRESETS[db.preset]) db.preset = 'normal';
-  applyTheme(); maia.use(db.device); sound.on = db.sound;
+  applyTheme(); maia.use(db.device); sound.on = db.sound; Voice.setOn(db.voice);
   await Promise.all([fetch('book.json').then(r => r.json()).then(b => { book = b; }), T.load()].map(p => p.catch(e => console.error(e))));
   go(db.ccNick || db.liNick || db.games.some(g => g.an) ? 'today' : 'library'); window.ready = true; lastPoll = Date.now();
   if (db.ccNick) connect(db.ccNick, ccChanged);
