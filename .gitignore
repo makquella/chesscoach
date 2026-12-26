@@ -3,3 +3,5 @@ tools/node/
 tools/dl/
 dist/
 obj/
+node_modules/
+_site/
