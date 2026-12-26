@@ -1205,7 +1205,7 @@ function renderOpList() {
   R.bind(main); Struct.bind(main); Traps.bind(main);
 }
 // Репертуар из своих партий живёт в repertoire.js: передаём ему помощники отсюда.
-const opMini = (el, fen, side, last, shapes) => Chessground(el, { fen, orientation: col(side), viewOnly: true, coordinates: false, animation: { enabled: false }, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : undefined, drawable: { enabled: false, brushes: BRUSH, autoShapes: shapes } });
+const opMini = (el, fen, side, last, shapes = []) => Chessground(el, { fen, orientation: col(side), viewOnly: true, coordinates: false, animation: { enabled: false }, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : undefined, drawable: { enabled: false, brushes: BRUSH, autoShapes: shapes } });
 const opBack = () => { les = opn = null; main.scrollTop = 0; renderOpenings(); };
 R.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, engine, sleep, toast, openGame, maiaPolicy: pos => maia.policy(heroLevel(), pos), maiaDead: () => !!maia.dead, sparring: h => Play.sparring(h.fen, h.side, { mode: 'coach' }), back: opBack, INTERVAL, DAY, mini: opMini });
 Struct.init({ db: () => db, esc, plural, mini: opMini, sparring: (fen, side) => Play.sparring(fen, side, { mode: 'coach' }) });
