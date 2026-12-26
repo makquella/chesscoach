@@ -1,0 +1,70 @@
+// Экран «Сегодня»: план на 10–15 минут, серия дней и свежие разобранные партии.
+import { DEFAULT_POSITION } from './lib/chess.js';
+import * as C from './core.js';
+import * as T from './tactics.js';
+import { ENDGAMES } from './endgames.js';
+import { dayKey } from './chesscom.js';
+
+let D = null;
+let flow = null; // какой пункт плана сейчас идёт
+export function init(deps) { D = deps; }
+
+export const today = () => dayKey(new Date());
+export const did = k => D.db().days[today()]?.[k] || 0;
+export const need = k => k === 't' ? 5 : k === 'm' ? Math.min(3, did('m') + D.duePuzzles().length) : 1;
+export const planned = k => flow === k && did(k) >= need(k);
+export function clearFlow() { flow = null; }
+export function mark(k) { const d = D.db().days[today()] ||= {}; d[k] = (d[k] || 0) + 1; D.save(); }
+
+// Вариант дебюта и эндшпиль выбираются утром и до вечера не меняются.
+export function plan() {
+  const db = D.db(), P = db.plan, endings = D.endings(), okE = P && endings.some(e => e.id === P.e);
+  if (P?.d === today() && okE) return P;
+  const due = D.dueLines()[0], COURSES = D.courses;
+  const c = due?.c || COURSES.find(c => c.lines.some((l, k) => D.opState(c, k) !== 'new') && D.nextLine(c) != null) || D.weakest() || COURSES[0];
+  const e = D.dueEndings()[0] || endings.find(p => D.srsState(D.egKey(p)) === 'new') || ENDGAMES[0];
+  db.plan = { d: today(), o: P?.d === today() ? P.o : [c.id, due ? due.k : D.nextLine(c) ?? 0], e: e.id }; D.save();
+  return db.plan;
+}
+
+const trained = d => Object.values(D.db().days[d] || {}).some(n => n > 0);
+const dayAgo = n => { const d = new Date(); d.setHours(12); d.setDate(d.getDate() - n); return dayKey(d); };
+export function streak() { let n = 0, i = trained(today()) ? 0 : 1; while (trained(dayAgo(i))) { n++; i++; } return n; }
+
+// Самый дорогой ход игрока в партии.
+export function turning(g) {
+  const black = g.start.split(' ')[1] === 'b'; let b = -1;
+  g.an.notes.forEach((n, i) => { if (((i % 2 === 0) !== black ? 'w' : 'b') === g.hero && C.isSerious(n.cls) && (b < 0 || n.loss > g.an.notes[b].loss)) b = i; });
+  return b;
+}
+
+export function renderToday() {
+  const { main, db, courses: COURSES, endings, goalText, egFen, lineMv, needed, duePuzzles, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, running, autoIds, FOE } = D;
+  const P = plan(), c = COURSES.find(c => c.id === P.o[0]) || COURSES[0], k = c.lines[P.o[1]] ? P.o[1] : 0, e = endings().find(e => e.id === P.e), top = needed()[0], mist = duePuzzles()[0];
+  const items = [
+    { k: 't', name: 'Задачи на тактику', sub: top ? `Чаще других будет тема «${T.KINDS[top].name.toLowerCase()}»: на ней ты теряешь больше всего.` : `Под твой рейтинг в задачах, сейчас это ${tac().r}.`, min: 5, draw: el => example(el, top || 'f') },
+    { k: 'm', name: 'Свои ошибки', sub: 'Позиции из твоих партий, где был ход лучше.', min: need('m'), draw: el => mini(el, mist ? C.replay(mist.g)[mist.i].before : DEFAULT_POSITION, mist?.g.hero) },
+    { k: 'o', name: c.name, sub: `Дебют за ${c.side === 'w' ? 'белых' : 'чёрных'}: ${c.lines[k].name.toLowerCase()}.`, min: 2, draw: el => mini(el, lineMv(c.lines[k]).at(-1).after, c.side) },
+    { k: 'e', name: e.own ? 'Концовка из твоей партии' : e.name, sub: e.own ? e.name + '. ' + goalText(e) + ' в этот раз.' : `Эндшпиль: ${goalText(e).toLowerCase()} против Stockfish.`, min: 3, draw: el => mini(el, egFen(e), egFen(e).split(' ')[1]) },
+  ].filter(x => need(x.k));
+  const left = items.filter(x => did(x.k) < need(x.k)), next = left[0], any = items.some(x => did(x.k)), min = left.reduce((s, x) => s + Math.ceil(x.min * (1 - did(x.k) / need(x.k))), 0);
+  const fresh = db().games.filter(g => g.fresh && g.an && g.hero).slice(0, 4), wait = db().games.filter(g => g.fresh && !g.an).length, days = streak(), wd = (new Date().getDay() + 6) % 7;
+  const run = running();
+  const cells = Array.from({ length: 14 }, (_, i) => { const n = 7 + wd - i, d = dayAgo(n); return n < 0 ? `<i class="${i % 2 ? 'k' : ''} no"></i>` : `<i class="${i % 2 ? 'k' : ''} ${trained(d) ? 'on' : ''}" title="${d.split('.').reverse().join('.')}${trained(d) ? ', тренировался' : ''}"></i>`; }).join('');
+  main.innerHTML = `<div class="tdy"><div class="tdl"><div class="oph"><div><h1>Сегодня</h1><p>${!next ? 'План выполнен. Теперь самое время сыграть партию.' : `${new Date().toLocaleString('ru', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, x => x.toUpperCase())}. ${any ? 'Осталось' : 'Это займёт'} примерно ${plural(min, 'минуту', 'минуты', 'минут')}.`}</p></div><button class="btn pri" id="st">${!next ? 'Сыграть с ' + FOE : any ? 'Продолжить' : 'Начать'}</button></div>
+  ${items.map(x => { const n = need(x.k), d = Math.min(n, did(x.k)); return `<button class="oprow tdr ${x === next ? 'now' : d >= n ? 'fin' : ''}" data-p="${x.k}"><span class="mini"></span><span class="ot"><b>${esc(x.name)}</b><span class="mv1">${rich(C.fig(x.sub))}</span><span class="sq" role="img" aria-label="Сделано ${d} из ${n}">${Array.from({ length: n }, (_, i) => `<i class="${i < d ? 'known' : ''}"></i>`).join('')}</span></span><span class="tm">${d >= n ? 'Готово' : x.min + ' мин'}</span></button>`; }).join('')}</div>
+  <aside><div class="stk">${days ? `<b class="huge">${days}</b>` : ''}<h3>${!days ? 'Первая тренировка начнёт серию дней' : days % 10 === 1 && days % 100 !== 11 ? 'день подряд' : days % 10 >= 2 && days % 10 <= 4 && (days % 100 < 12 || days % 100 > 14) ? 'дня подряд' : 'дней подряд'}</h3><div class="wks" role="img" aria-label="Тренировки за две недели">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map(d => `<span>${d}</span>`).join('')}${cells}</div></div>
+  ${fresh.length || wait ? `<div class="frs"><h2>Новые партии</h2>${wait ? `<p class="mut">${run && autoIds.has(run.id) ? 'Разбираю' : 'Ждут разбора'}: ${plural(wait, 'партия', 'партии', 'партий')}.</p>` : ''}${fresh.map((g, i) => { const b = turning(g), m = b >= 0 && C.replay(g)[b]; return `<button data-f="${i}">${scoreBox(score(g))}<span><b>${esc(g.hero === 'w' ? g.black : g.white)}</b><span>${m ? `Решил ход ${rich(C.numbered(m.before, [m.san]))}: минус ${Math.round(g.an.notes[b].loss)}% шансов` : 'Без серьёзных ошибок'}</span></span><em>${g.an.acc[g.hero] ?? '–'}</em></button>`; }).join('')}</div>` : ''}</aside></div>`;
+  main.querySelectorAll('.tdr').forEach(b => { const x = items.find(x => x.k === b.dataset.p); x.draw(b.firstChild); b.onclick = () => startPlan(x.k); });
+  main.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const g = fresh[b.dataset.f], i = turning(g); openGame(g, i + 1); });
+  main.querySelector('#st').onclick = () => next ? startPlan(next.k) : go('play');
+}
+
+export function startPlan(k) {
+  const P = plan(), COURSES = D.courses;
+  D.go({ t: 'train', m: 'train', o: 'openings', e: 'endings' }[k]); flow = k;
+  if (k === 't') D.startTac();
+  else if (k === 'm') D.renderMist();
+  else if (k === 'o') { const c = COURSES.find(c => c.id === P.o[0]) || COURSES[0], i = c.lines[P.o[1]] ? P.o[1] : 0; D.startLine(c, i, D.opState(c, i) !== 'new'); }
+  else D.startEnding(D.endings().find(e => e.id === P.e));
+}
