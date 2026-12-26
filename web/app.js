@@ -15,6 +15,7 @@ import * as Fusion from './fusion.js';
 import * as Insights from './insights.js';
 import * as R from './repertoire.js';
 import * as Rush from './rush.js';
+import * as Calc from './calc.js';
 import * as Backup from './backup.js';
 import * as Progress from './progress.js';
 import * as Today from './today.js';
@@ -960,9 +961,17 @@ function renderTrain() {
   <section class="duo"><div><b>${st.r}</b><h3>Твой рейтинг в задачах</h3><p class="mut">${st.n ? `С первой попытки решено ${st.ok} из ${st.n}.` : 'Это начальная оценка. Первые задачи быстро её уточнят.'}${rep ? ` ${plural(rep, 'задача ждёт', 'задачи ждут', 'задач ждут')} повторения.` : ''}</p>${st.h.length > 4 ? `<svg class="rline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${st.h.map((v, i) => X(i) + ',' + (hi > lo ? 96 - 92 * (v - lo) / (hi - lo) : 50)).join(' ')}"/></svg>` : ''}</div>
   <div><b>${due}</b><h3>${due % 10 === 1 && due % 100 !== 11 ? 'Своя ошибка ждёт' : 'Своих ошибок ждут'} исправления</h3><p class="mut">${all ? 'Позиции из твоих партий, где был ход лучше.' : 'Разбери свою партию, и здесь появятся позиции, где был ход лучше.'}</p>${due ? '<button class="btn" id="mist">Исправить</button>' : ''}</div></section>
   ${top.length ? `<section class="inv"><h2>Тебе нужнее всего</h2><div class="egg">${top.map(card).join('')}</div></section>` : ''}
+  <section><h2>Зал расчёта</h2><div class="calc-grid">
+    <button class="egc" id="cg-threat"><b>Зачем он так пошёл?</b><span class="egg2">Найди угрозу соперника до своего хода</span></button>
+    <button class="egc" id="cg-filter"><b>Тактика или спокойный ход?</b><span class="egg2">Половина позиций — без выигрывающего удара</span></button>
+    <button class="egc" id="cg-blind"><b>Считай в уме</b><span class="egg2">Вся ветка без движения фигур на доске</span></button>
+  </div></section>
   <section><h2>${top.length ? 'Остальные темы' : 'Темы'}</h2><div class="egg">${rest.map(card).join('')}</div></section></div>`;
   main.querySelectorAll('[data-k]').forEach(b => { example(b.firstChild, b.dataset.k); b.onclick = () => startTac(b.dataset.k); });
   $('#solve').onclick = () => startTac(); $('#rush').onclick = () => Rush.open(); if ($('#mist')) $('#mist').onclick = () => renderMist();
+  $('#cg-threat').onclick = () => Calc.openThreat();
+  $('#cg-filter').onclick = () => Calc.openFilter();
+  $('#cg-blind').onclick = () => Calc.openBlind();
 }
 function startTac(only) { main.scrollTop = 0; run = { only, log: [] }; nextTac(); }
 function nextTac() {
@@ -1201,7 +1210,7 @@ addEventListener('beforeunload', () => { if (Play.hasClock()) Play.clockStop(); 
 
 function render() { ({ today: Today.renderToday, library: renderLibrary, play: Play.renderPlay, openings: renderOpenings, endings: Endings.renderEndings, review: renderReview, train: renderTrain, progress: Progress.renderProgress })[view](); }
 function go(v) {
-  view = v; stopLive(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); demoId++; $('.tip').style.display = 'none';
+  view = v; stopLive(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); demoId++; $('.tip').style.display = 'none';
   if (byMouse) main.focus({ preventScroll: true });
   document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   main.scrollTop = 0; render(); jobLabel();
@@ -1212,6 +1221,7 @@ Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, ma
 Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, save, running: () => running, autoIds, FOE });
 Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, badReplies: () => new Set(R.holes().map(h => h.last).filter(Boolean)), FOE });
 Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark: k => Today.mark(k), go, openBoard, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, sound, ico, cs });
+Calc.init({ main, db: () => db, view: () => view, rating: () => tac().r, go, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, ico, cs, esc, rich, engine });
 host.on('env', n => engine.start(+n));
 host.on('data', async s => {
   try { db = { ...db, ...JSON.parse(s) }; } catch { toast('Файл данных повреждён, начинаю с пустой базы'); }
