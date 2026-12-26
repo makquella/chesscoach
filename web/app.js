@@ -554,7 +554,9 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
   if (view === 'review' && cur && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'f', 'F', 'а', 'А'].includes(e.key)) { e.preventDefault(); if (byMouse) main.focus({ preventScroll: true }); key(e.key); return; }
   if (['train', 'openings', 'endings'].includes(view)) {
-    if (e.key === 'Enter' || (e.key === ' ' && e.target.tagName !== 'BUTTON')) {
+    // Если кнопку выбрали с клавиатуры (Tab), Enter нажимает её, а не главную кнопку экрана.
+    const own = e.target.tagName === 'BUTTON' && (e.key === ' ' || !byMouse);
+    if ((e.key === 'Enter' || e.key === ' ') && !own) {
       const p = main.querySelector('.acts .pri:not(:disabled)');
       if (p) { e.preventDefault(); p.click(); }
     } else if (/^[hHрР]$/.test(e.key)) {
