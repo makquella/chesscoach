@@ -221,7 +221,7 @@ function drawPlay(skipCoachN) {
   else if (coachHold && coachHold.n === P.moves.length) {
     slab({ cls: 'blunder', big: 'Стоп!', label: 'Тренер на плече', text: `<p>${rich(coachHold.msg)}</p>` });
   }
-  else if (!last) slab({ big: mine ? 'Твой ход' : `Ходит ${FOE}`, label: P.side === 'w' ? 'Ты играешь белыми' : 'Ты играешь чёрными' });
+  else if (!last) slab({ big: mine ? 'Твой ход' : `Ходит ${P.opp ? P.opp.nick : FOE}`, label: P.side === 'w' ? 'Ты играешь белыми' : 'Ты играешь чёрными' });
   else { const t = theory(P, h, ch); slab({ inv: mine, big: san, label: mine ? (ch.inCheck() ? 'Тебе шах, твой ход' : P.opp && P.inBook === h.length ? `${P.opp.nick} так и играет, твой ход` : P.opp ? 'Дальше он импровизирует, твой ход' : BROWSER ? 'Соперник сходил, твой ход' : 'Maia сходила, твой ход') : BROWSER ? 'Соперник думает' : 'Maia думает', text: t ? `<p>${t}</p>` : '' }); }
   const el = $('#moves');
   el.innerHTML = h.map((m, i) => (i % 2 ? '' : `<span class="no num">${(i >> 1) + 1}</span>`) + `<span class="mv ${i === h.length - 1 ? 'on' : ''}"><span>${rich(C.fig(m.san))}</span></span>`).join('');
