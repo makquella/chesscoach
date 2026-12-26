@@ -20,6 +20,7 @@ import * as Traps from './traps.js';
 import * as Xai from './xai.js';
 import * as AiCoach from './aicoach.js';
 import * as Backup from './backup.js';
+import * as Proof from './proof.js';
 import * as Progress from './progress.js';
 import * as Today from './today.js';
 import * as Endings from './endings-ui.js';
@@ -1029,7 +1030,7 @@ async function tryMove(from, to) {
 function endTrain(ok, mv) {
   const { p, m } = tr, s = db.srs[p.key] || { box: 0 }, clean = ok && !tr.tried; tr.done = true;
   const box = clean ? Math.min(5, s.box + 1) : 0;
-  db.srs[p.key] = { box, due: Date.now() + (clean ? INTERVAL[box] * DAY : 6e5) }; Today.mark('m'); jobLabel();
+  db.srs[p.key] = { box, due: Date.now() + (clean ? INTERVAL[box] * DAY : 6e5) }; Today.mark('m'); Proof.log(db, [p.g.an.notes[p.i]?.theme]); jobLabel();
   const u = best(), sol = C.pvSans(m.before, p.g.an.ev[p.i].lines[0].pv, 6), sans = C.numbered(m.before, sol);
   if (mv) setBoard(cg, mv.after, { last: mv.lan, orient: col(tr.me), movable: false, shapes: [badgeShape(mv.to, mv.lan === u ? 'best' : 'excellent')] });
   else setBoard(cg, m.before, { orient: col(tr.me), movable: false, shapes: [arrow(u)] });
@@ -1149,7 +1150,7 @@ function tacEnd(ok, u) {
     const box = (db.srs[key]?.box || 0) + 1;
     if (!t.rep || box > 3) { delete db.srs[key]; when = t.rep ? 'Больше не повторяем, ты её выучил.' : ''; } else { db.srs[key] = { box, due: Date.now() + INTERVAL[box] * DAY }; when = `Повторим через ${plural(INTERVAL[box], 'день', 'дня', 'дней')}.`; }
   }
-  run.log.push(clean); Today.mark('t'); jobLabel(); tacLog(); $('#myr').textContent = st.r;
+  run.log.push(clean); Today.mark('t'); Proof.log(db, Proof.themesForKinds(t.p.k)); jobLabel(); tacLog(); $('#myr').textContent = st.r;
   const sol = t.p.mv.slice(1), first = new Chess(t.start).move(C.uciMove(sol[0])), i1 = C.idea(t.start, sol[0], 1), names = [...t.p.k].map(k => T.KINDS[k].name);
   setBoard(cg, t.ch.fen(), { last: u?.lan, orient: col(t.me), movable: false, shapes: u && u.color === t.me ? [badgeShape(u.to, 'best')] : [] });
   slab({ cls: ok ? 'win' : undefined, big: rich(C.fig(first.san)), label: `${clean ? 'Верно!' : ok ? 'Решено, но не сразу.' : 'Вот решение.'}${t.d ? ` Рейтинг ${t.d > 0 ? '+' : '−'}${Math.abs(t.d)}` : ''}`,
@@ -1299,7 +1300,7 @@ function endLine() {
     $('#again').onclick = () => startLine(s.c, s.k, false, s.queue); $('#nx').onclick = () => startLine(s.c, s.k, true, s.queue);
   } else {
     const box = s.errs ? 0 : Math.min(5, was.box + 1);
-    db.srs[key] = { box, due: Date.now() + (s.errs ? 6e5 : INTERVAL[box] * DAY) }; Today.mark('o'); jobLabel();
+    db.srs[key] = { box, due: Date.now() + (s.errs ? 6e5 : INTERVAL[box] * DAY) }; Today.mark('o'); Proof.log(db, ['opening']); jobLabel();
     const q = s.queue[0], nk = q ? q.k : nextLine(s.c), nc = q ? q.c : s.c;
     slab({ cls: s.errs ? undefined : 'win', big: s.errs ? 'Почти' : 'Выучено', label: s.errs ? `Не сразу: ${plural(s.errs, 'ход', 'хода', 'ходов')}` : 'Ни одной ошибки', text: `<p>${s.errs ? 'Пройди вариант ещё раз, пока он свежий в памяти.' : 'Повторим через ' + plural(INTERVAL[box], 'день', 'дня', 'дней') + `. А пока можешь доиграть эту позицию с ${FOE}.`}</p>` });
     a.innerHTML = `<button id="prac">Доиграть с ${FOE}</button>${s.errs ? '<button class="pri" id="nx">Ещё раз</button>' : nk != null ? '<button class="pri" id="nx">Следующий вариант</button>' : '<button class="pri" id="nx">К дебюту</button>'}`;
@@ -1324,7 +1325,7 @@ function go(v) {
 }
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.v));
 Progress.init({ main, db: () => db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY });
-Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => Today.mark(k), jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
+Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => { Today.mark(k); if (k === 'e') Proof.log(db, ['endgame']); }, jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
 Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, save, running: () => running, autoIds, FOE });
 Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, badReplies: () => new Set(R.holes().map(h => h.last).filter(Boolean)), FOE });
 Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark: k => Today.mark(k), go, openBoard, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, sound, ico, cs });

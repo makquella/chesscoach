@@ -23,7 +23,7 @@ export const KINDS = {
   a: { name: 'Проходная пешка', how: 'Пешка у цели стоит фигуры. Проверь, успевает ли соперник её остановить.', ex: ['8/8/7K/p5P1/3k4/2p3P1/B7/8 w - - 0 63', 'g5g6', 'c3c2'] },
 };
 // Каким темам задач учат ошибки из партий (ключи THEMES из explain.js).
-const FROM = { hung: 'hc', guard: 'g', ignored: 'c', fork: 'f', pin: 'ps', disc: 'd', trap: 't', allowed: 'clz', mateIn: '2bc', back: 'b', mateOut: '123', missed: 'hf' };
+export const FROM = { hung: 'hc', guard: 'g', ignored: 'c', fork: 'f', pin: 'ps', disc: 'd', trap: 't', allowed: 'clz', mateIn: '2bc', back: 'b', mateOut: '123', missed: 'hf' };
 
 let list = null;
 export async function load() {
