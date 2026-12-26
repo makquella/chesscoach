@@ -55,11 +55,11 @@ test('пул Stockfish: основной движок на все потоки, 
   }
 });
 
-test('пул Stockfish: разбор идёт в пул с чистым хешем и потолком по узлам, порядок ответов сохраняется', async () => {
+test('пул Stockfish: разбор идёт в пул с потолком по узлам, порядок ответов сохраняется', async () => {
   sent.length = 0;
   const e = startPool(4);
   sent.length = 0;
-  const jobs = [0, 1, 2, 3].map(() => e.search({ pos: 'startpos', turn: 'w', depth: 18, movetime: 1000, nodes: 2000000, multipv: 1, batch: true }).promise);
+  const jobs = [0, 1, 2, 3].map(() => e.search({ pos: 'startpos', turn: 'w', depth: 18, movetime: 1000, nodes: 2000000, multipv: 1, batch: true, fresh: true }).promise);
   for (let i = 0; i < 4; i++) {
     assert.ok(sent.includes(`uciw ${i} ucinewgame`));
     assert.ok(sent.includes(`uciw ${i} go depth 18 nodes 2000000`));
@@ -126,4 +126,25 @@ test('пул Stockfish: если пул не поднимается, разбо�
   feed('uci bestmove e2e4');
   assert.equal((await p2)[0].cp, 7);
   assert.equal(errs.length, 0);
+});
+
+test('пул Stockfish: позиции одного куска идут в один процесс, хеш чистится только в начале куска', async () => {
+  sent.length = 0;
+  const e = startPool(2);
+  sent.length = 0;
+  const run = lane => [0, 1].map(j => e.search({ pos: `fen lane${lane}-${j}`, turn: 'w', depth: 18, nodes: 1000, multipv: 1, batch: true, lane, fresh: j === 0 }).promise);
+  const a = run(1), b = run(0);
+  // Первые позиции кусков: кусок 1 — в процесс 1, кусок 0 — в процесс 0, оба с ucinewgame.
+  assert.ok(sent.includes('uciw 1 position fen lane1-0') && sent.includes('uciw 0 position fen lane0-0'));
+  assert.equal(sent.filter(s => s.endsWith('ucinewgame')).length, 2);
+  sent.length = 0;
+  feed('uciw 1 info depth 18 multipv 1 score cp 1 pv e2e4'); feed('uciw 1 bestmove e2e4');
+  // Освободился процесс 1: он берёт вторую позицию своего куска, а не чужого, и без сброса хеша.
+  assert.ok(sent.includes('uciw 1 position fen lane1-1'));
+  assert.ok(!sent.some(s => s.includes('lane0-1')));
+  assert.ok(!sent.some(s => s.endsWith('ucinewgame')));
+  feed('uciw 0 info depth 18 multipv 1 score cp 2 pv e2e4'); feed('uciw 0 bestmove e2e4');
+  feed('uciw 1 info depth 18 multipv 1 score cp 3 pv e2e4'); feed('uciw 1 bestmove e2e4');
+  feed('uciw 0 info depth 18 multipv 1 score cp 4 pv e2e4'); feed('uciw 0 bestmove e2e4');
+  assert.deepEqual((await Promise.all([...a, ...b])).map(r => r[0].cp), [1, 3, 2, 4]);
 });

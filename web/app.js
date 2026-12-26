@@ -290,7 +290,7 @@ async function runQueue() {
         const an = C.finish(g, ev, book), mvs = C.replay(g);
         for (const [i, n] of an.notes.entries()) if (n.sac) {
           if (running.stop) { ev = null; break; }
-          const r = await trackJob(engine.search({ pos: `fen ${mvs[i].after} moves ${n.sac.uci}`, turn: mvs[i].color, depth: pr.depth, movetime: pr.ms, nodes: pr.nodes, multipv: 1, batch: true }));
+          const r = await trackJob(engine.search({ pos: `fen ${mvs[i].after} moves ${n.sac.uci}`, turn: mvs[i].color, depth: pr.depth, movetime: pr.ms, nodes: pr.nodes, multipv: 1, batch: true, fresh: true }));
           if (running.stop) { ev = null; break; }
           if (r?.length) C.explainSac(n, mvs[i].after, r[0]);
         }
@@ -314,7 +314,7 @@ async function refine(g, ev) {
     if (run.stop) return;
     run.at = i;
     scheduleAnalysisUi(g.id);
-    const res = await trackJob(engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms, nodes: PRESETS.normal.nodes, batch: true }));
+    const res = await trackJob(engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms, nodes: PRESETS.normal.nodes, batch: true, fresh: true }));
     if (run.stop) return;
     if (res?.length) { const b = res[0]; ev[i] = { ...(b.mate != null ? { mate: b.mate } : { cp: b.cp }), lines: res, only: ev[i].only }; }
     run.fixed++;
@@ -360,12 +360,12 @@ async function analyse(g, preset) {
   }
   // run — этот разбор: если он прервётся ошибкой, задачи, ещё идущие в пуле, не тронут следующий.
   const run = running;
-  const runItem = async item => {
+  const runItem = async (item, lane = null, fresh = true) => {
     if (run.stop) return;
     run.at = item.i;
     scheduleAnalysisUi(g.id);
     const res = await trackJob(engine.search({
-      pos: item.pos, turn: item.turn, depth: item.depth, movetime: item.mt, nodes: item.nodes, multipv: item.mpv, batch: true,
+      pos: item.pos, turn: item.turn, depth: item.depth, movetime: item.mt, nodes: item.nodes, multipv: item.mpv, batch: true, lane, fresh,
     }));
     if (run.stop) return;
     if (!res?.length) { run.stop = true; throw new Error('движок не вернул оценку'); }
@@ -374,10 +374,16 @@ async function analyse(g, preset) {
     run.i++;
     scheduleAnalysisUi(g.id);
   };
-  if (engine.pool > 1) {
-    await Promise.all(work.map(runItem));
+  // В пуле партия делится на непрерывные куски по числу процессов; каждый кусок считается подряд с конца
+  // в своём процессе, и найденное в поздних позициях остаётся в его хеше (как у одного движка).
+  const lanes = engine.pool;
+  if (lanes > 1) {
+    await Promise.all(Array.from({ length: lanes }, async (_, k) => {
+      const part = work.slice(Math.floor(k * work.length / lanes), Math.floor((k + 1) * work.length / lanes));
+      for (const [j, item] of part.entries()) { if (run.stop) return; await runItem(item, k, j === 0); }
+    }));
   } else {
-    for (const item of work) { if (running.stop) return null; await runItem(item); }
+    for (const item of work) { if (run.stop) return null; await runItem(item); }
   }
   if (running.stop) return null;
   const onlySearch = [];
@@ -402,7 +408,7 @@ async function analyse(g, preset) {
     }
   }
   if (engine.pool > 1) {
-    await Promise.all(onlySearch.map(runItem));
+    await Promise.all(onlySearch.map(item => runItem(item)));
   } else {
     for (const item of onlySearch) { if (running.stop) return null; await runItem(item); }
   }

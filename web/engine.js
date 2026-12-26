@@ -21,9 +21,9 @@ export function engineStrengthCommands(elo) {
 }
 
 // Движок: основной процесс на все потоки для живых запросов (игра, тренажёры, оценка на доске) и, в программе
-// для Windows, пул однопоточных процессов для разбора партий (batch). Позиции разбора считаются в пуле до глубины
-// с потолком по числу узлов (nodes) и с чистым хешем: результат не зависит от того, какой процесс и когда взял
-// позицию, и одинаков от запуска к запуску.
+// для Windows, пул однопоточных процессов для разбора партий (batch). Разбор делится на непрерывные куски партии
+// (lane): каждый кусок считает один процесс подряд с конца, чтобы найденное в поздних позициях оставалось в хеше.
+// Позиции считаются до глубины с потолком по числу узлов (nodes), поэтому результат одинаков от запуска к запуску.
 export class Engine {
   constructor(onError) {
     this.q = []; this.bq = []; this.main = null; this.workers = []; this.gameGen = 0; this.onError = onError;
@@ -67,9 +67,11 @@ export class Engine {
   }
   #queue(j) { return j.batch && this.workers.some(w => !w.off) ? this.bq : this.q; }
   // pos — хвост команды position. Живой анализ (live) идёт вперёд очереди и вытесняет предыдущий живой.
-  search({ pos, turn, movetime, depth, nodes, multipv = 3, elo = 0, live = false, newGame = false, batch = false, onInfo }) {
+  // batch — позиция разбора партии; lane — номер куска (позиции одного куска идут в один процесс);
+  // fresh — начать кусок с чистого хеша.
+  search({ pos, turn, movetime, depth, nodes, multipv = 3, elo = 0, live = false, newGame = false, batch = false, lane = null, fresh = false, onInfo }) {
     if (newGame) this.gameGen++;
-    const job = { pos, turn, movetime, depth, nodes, multipv, elo, live, batch, onInfo, lines: [] };
+    const job = { pos, turn, movetime, depth, nodes, multipv, elo, live, batch, lane, fresh, onInfo, lines: [] };
     const promise = new Promise(r => { job.done = r; });
     const q = this.#queue(job);
     if (live) { this.cancelLive(); q.unshift(job); } else q.push(job);
@@ -89,13 +91,15 @@ export class Engine {
     job.done(null);
   }
   #pump() {
+    const alive = this.workers.filter(w => !w.off);
     for (const w of [this.main, ...this.workers]) {
       if (!w || !w.ready || w.cur || w.off) continue;
       const q = w.main ? this.q : this.bq;
-      if (!q.length) continue;
-      const j = w.cur = q.shift();
-      // В пуле каждая позиция начинается с чистого хеша; основной движок чистит хеш между партиями.
-      if (!w.main) this.#send(w, 'ucinewgame');
+      // Позиция куска идёт только в «свой» процесс; без куска — в любой свободный.
+      const k = w.main ? (q.length ? 0 : -1) : q.findIndex(j => j.lane == null || alive[j.lane % alive.length] === w);
+      if (k < 0) continue;
+      const j = w.cur = q.splice(k, 1)[0];
+      if (!w.main) { if (j.fresh) this.#send(w, 'ucinewgame'); }
       else if (w.gameGen !== this.gameGen) { w.gameGen = this.gameGen; this.#send(w, 'ucinewgame'); }
       const wantElo = j.elo || 0;
       if (wantElo !== w.elo) {
