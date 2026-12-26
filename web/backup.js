@@ -90,6 +90,16 @@ export function merge(cur, inc) {
   }
   out.nicks = nicks;
 
+  // Журнал упражнений «Работает ли тренировка»: по дню берём большее число.
+  if (cur.tlog || inc.tlog) {
+    const tl = {};
+    for (const src of [cur.tlog, inc.tlog]) for (const [t, m] of Object.entries(src || {})) {
+      if (BAD.has(t) || !obj(m)) continue;
+      const o = tl[t] ||= {};
+      for (const [d, n] of Object.entries(m)) if (!BAD.has(d) && typeof n === 'number') o[d] = Math.max(o[d] || 0, n);
+    }
+    out.tlog = tl;
+  }
   if (cur.rush || inc.rush) {
     const a = cur.rush || {}, b = inc.rush || {}, rmap = new Map();
     for (const r of [...(a.runs || []), ...(b.runs || [])]) if (obj(r) && r.at != null) rmap.set(r.at, r);

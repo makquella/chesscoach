@@ -90,3 +90,11 @@ describe('backup: fileName, parse, summary, apply', () => {
     assert.equal(m.ccNick, 'alice');
   });
 });
+
+describe('backup: журнал упражнений', () => {
+  it('при слиянии копий по дню берётся большее число', async () => {
+    const B = await import('../web/backup.js');
+    const out = B.merge({ games: [], tlog: { fork: { '2026.12.01': 3 } } }, { games: [], tlog: { fork: { '2026.12.01': 5, '2026.12.02': 1 }, pin: { '2026.12.02': 2 } } });
+    assert.deepEqual(out.tlog, { fork: { '2026.12.01': 5, '2026.12.02': 1 }, pin: { '2026.12.02': 2 } });
+  });
+});

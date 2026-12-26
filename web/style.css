@@ -537,3 +537,7 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 /* Подготовка к сопернику */
 .prep{margin-top:22px;padding-top:18px;border-top:2px solid var(--ink)}.prep input[type=text]{flex:1;min-width:140px}
 .prep-res{margin-top:12px}.prep-res p{margin-top:6px}.prep-res h4{margin-top:12px;font-size:14px}
+/* «Работает ли тренировка» */
+.proof .pf{padding:12px 0;border-top:1px solid var(--line)}.proof .pf:first-of-type{border-top:0}
+.proof .pfh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.proof .pf p{margin-top:4px}
+.proof .pf.proven .pfh b::after{content:' ✓';color:#8fcf4d}
