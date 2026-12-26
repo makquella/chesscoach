@@ -4,6 +4,8 @@ import * as C from './core.js';
 import { why as explainWhy, gainOf } from './explain.js';
 import { maia, LEVELS, BROWSER } from './maia.js';
 import { dayKey } from './chesscom.js';
+import * as Risk from './risk.js';
+import * as Tm from './time.js';
 
 const setup = { level: 0, side: 'w', tc: '', mode: 'normal' };
 const MODES = [['normal', 'Обычная'], ['coach', 'С тренером'], ['provoke', 'Провокатор']];
@@ -161,6 +163,15 @@ export function renderSetup() {
   };
 }
 
+// Тренер на плече предупреждает, если ты попал в ситуацию, где обычно ошибаешься чаще (карта риска зевков).
+let riskMemo = { n: -1, p: null };
+function riskWarn(P, ch, last, ply) {
+  const gs = D.db().games;
+  if (riskMemo.n !== gs.length) riskMemo = { n: gs.length, p: Risk.profile(gs.filter(g => g.an && g.hero)) };
+  const tc = Tm.parseTc(P.tc), left = P.tc ? P.clk[P.side] / 1000 : null;
+  return Risk.warn(riskMemo.p, Risk.liveKeys({ fen: ch.fen(), last, ply, left, tc }));
+}
+
 function drawPlay(skipCoachN) {
   const { db, setBoard, col, arrow, rich, slab, save, sound, openGame, view, FOE } = D;
   const P = db().play, ch = playPos(), h = ch.history({ verbose: true }), last = h.at(-1), end = playResult(ch), mine = ch.turn() === P.side;
@@ -174,7 +185,7 @@ function drawPlay(skipCoachN) {
     slab({ cls: 'blunder', big: 'Стоп!', label: 'Тренер на плече', text: `<p>${rich(coachHold.msg)}</p>` });
   }
   else if (!last) slab({ big: mine ? 'Твой ход' : `Ходит ${FOE}`, label: P.side === 'w' ? 'Ты играешь белыми' : 'Ты играешь чёрными' });
-  else { const t = theory(P, h, ch); slab({ inv: mine, big: san, label: mine ? (ch.inCheck() ? 'Тебе шах, твой ход' : BROWSER ? 'Соперник сходил, твой ход' : 'Maia сходила, твой ход') : BROWSER ? 'Соперник думает' : 'Maia думает', text: t ? `<p>${t}</p>` : '' }); }
+  else { const t = theory(P, h, ch), rw = mine && P.mode === 'coach' ? riskWarn(P, ch, last, h.length) : ''; slab({ inv: mine, big: san, label: mine ? (ch.inCheck() ? 'Тебе шах, твой ход' : BROWSER ? 'Соперник сходил, твой ход' : 'Maia сходила, твой ход') : BROWSER ? 'Соперник думает' : 'Maia думает', text: (t ? `<p>${t}</p>` : '') + (rw ? `<p class="tipx">${rw}</p>` : '') }); }
   const el = $('#moves');
   el.innerHTML = h.map((m, i) => (i % 2 ? '' : `<span class="no num">${(i >> 1) + 1}</span>`) + `<span class="mv ${i === h.length - 1 ? 'on' : ''}"><span>${rich(C.fig(m.san))}</span></span>`).join('');
   el.scrollTop = el.scrollHeight;

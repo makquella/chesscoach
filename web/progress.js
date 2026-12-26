@@ -3,6 +3,7 @@ import * as C from './core.js';
 import * as Tm from './time.js';
 import * as Fusion from './fusion.js';
 import * as Insights from './insights.js';
+import * as Risk from './risk.js';
 
 let D = null;
 export function init(deps) { D = deps; }
@@ -15,6 +16,18 @@ function radarSvg(axes) {
   const lines = axes.map((_, i) => { const [x, y] = pt(i, 1); return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`; }).join('');
   const labels = axes.map((x, i) => { const [lx, ly] = pt(i, 1.24); return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" fill="var(--ink)" font-size="10.5" font-weight="700">${x.name} ${x.val}</text>`; }).join('');
   return `<svg class="radar" viewBox="0 0 220 200" role="img" aria-label="Радар навыков по шести осям">${[0.33, 0.66, 1].map(k => `<polygon points="${poly(k)}" fill="none" stroke="var(--line)" stroke-width="1"/>`).join('')}${lines}<polygon points="${data}" fill="var(--ink)" fill-opacity=".14" stroke="var(--ink)" stroke-width="2.2"/>${labels}</svg>`;
+}
+
+// «Карта риска зевков»: ситуации, где ты ошибаешься заметно чаще своей нормы.
+function riskSection(gs, esc) {
+  const p = Risk.profile(gs), pct = x => (100 * x).toFixed(1).replace('.', ',') + '%';
+  if (!p) return `<section class="risk"><h2>Карта риска зевков</h2><p class="mut" style="margin-top:6px">Появится, когда в разобранных партиях наберётся хотя бы 60 твоих ходов с ошибками.</p></section>`;
+  const mx = Math.max(...p.rows.map(r => r.rr), 1.5);
+  const row = r => `<div class="rk ${r.rr >= Risk.MIN_RR ? 'hot' : ''}"><span>${esc(r.label[0].toUpperCase() + r.label.slice(1))}</span><i style="width:${Math.round(100 * r.rr / mx)}%"></i><b class="num">${Risk.times(r.rr)}</b><span class="mut num">${r.bad} из ${r.n}</span></div>`;
+  const safe = p.rows.at(-1);
+  return `<section class="risk"><h2>Карта риска зевков</h2><p class="mut" style="margin-top:6px">Обычно серьёзная ошибка случается в ${pct(p.base)} твоих ходов. Ниже — во сколько раз чаще или реже в разных ситуациях.</p>
+  ${p.risky.length ? '' : '<p>Особо опасных ситуаций нет: ошибки распределены ровно.</p>'}<div class="rks">${p.rows.map(row).join('')}</div>
+  ${safe && safe.rr < 1 ? `<p class="mut">Спокойнее всего ты играешь ${esc(safe.label)}.</p>` : ''}${p.risky.length ? '<p class="mut">В партии с тренером на плече он предупредит, когда ты попадёшь в такую ситуацию.</p>' : ''}</section>`;
 }
 
 export function renderProgress() {
@@ -57,7 +70,7 @@ export function renderProgress() {
   <section><div class="hd"><h2>Над чем работать</h2><span class="sp"></span>${top.length ? '<button class="btn pri" id="tt">Тренировать мои ошибки</button>' : ''}</div>${top.map(([k, n], i) => `<div class="wk"><span class="c">${n}</span><h3>${C.THEMES[k].name}</h3><p class="mut">${i < 3 ? C.tip(k, Math.floor(Date.now() / DAY) + i) : ''}</p><div class="ln2"><i style="width:${100 * n / mx}%"></i></div></div>`).join('') || '<p>Серьёзных ошибок в разобранных партиях нет.</p>'}</section>
   ${known ? `<section class="duo"><div><b>${typ}</b><h3>${typ === 1 ? 'Типичная ошибка' : 'Типичных ошибок'}</h3><p class="mut">Так же часто ошибаются игроки твоего уровня. Исправишь их и обгонишь остальных: с них начинается тренировка.</p></div><div><b>${slips}</b><h3>${slips === 1 ? 'Случайный промах' : 'Случайных промахов'}</h3><p class="mut">На твоём уровне так почти не играют. Чаще всего это спешка, помогает проверка перед ходом.</p></div></section>` : ''}
   ${gems.length ? `<section><h2>Твои редкие находки</h2><p class="mut" style="margin-top:6px">Сильные ходы, которые мало кто нашёл бы на твоём уровне.</p><div class="gems">${gems.sort((a, b) => a.n.hp - b.n.hp).slice(0, 3).map((x, k) => `<button data-g="${k}"><span class="gm">${rich(C.fig(x.m.san))}</span><span>Нашли бы ${share(x.n.hp)}</span><span class="mut">${esc(x.g.white)} – ${esc(x.g.black)}</span></button>`).join('')}</div></section>` : ''}
-  ${radarHtml}${tiltHtml}${Tm.section(gs)}${tvcHtml ? `<section style="padding-top:0;border-top:0">${tvcHtml}</section>` : ''}<section><div class="hd"><h2>Где теряешь больше</h2><span class="sp"></span>${worst === 0 ? '<button class="btn" id="tosch" data-to="openings">Подтянуть дебюты</button>' : worst === 2 ? '<button class="btn" id="tosch" data-to="endings">Подтянуть эндшпили</button>' : ''}</div><p class="mut" style="margin-top:6px">Сколько процентов шансов на победу в среднем уходит за один ход.</p><div class="ph">${phn.map((n, i) => `<div class="${i === worst ? 'worst' : ''}"><div class="col"><i style="height:${ph[i].length ? Math.max(3, 100 * pl[i] / pm) : 0}%"></i></div><b>${ph[i].length ? pl[i].toFixed(1) : '–'}</b>${n}</div>`).join('')}</div></section>
+  ${radarHtml}${riskSection(gs, esc)}${tiltHtml}${Tm.section(gs)}${tvcHtml ? `<section style="padding-top:0;border-top:0">${tvcHtml}</section>` : ''}<section><div class="hd"><h2>Где теряешь больше</h2><span class="sp"></span>${worst === 0 ? '<button class="btn" id="tosch" data-to="openings">Подтянуть дебюты</button>' : worst === 2 ? '<button class="btn" id="tosch" data-to="endings">Подтянуть эндшпили</button>' : ''}</div><p class="mut" style="margin-top:6px">Сколько процентов шансов на победу в среднем уходит за один ход.</p><div class="ph">${phn.map((n, i) => `<div class="${i === worst ? 'worst' : ''}"><div class="col"><i style="height:${ph[i].length ? Math.max(3, 100 * pl[i] / pm) : 0}%"></i></div><b>${ph[i].length ? pl[i].toFixed(1) : '–'}</b>${n}</div>`).join('')}</div></section>
   <section style="border:0"><h2>Дебюты</h2><table><thead><tr><th>Дебют</th><th>Цвет</th><th class="r">Партий</th><th class="r">Очки</th><th class="r">Точность</th></tr></thead><tbody>${Object.values(ops).sort((a, b) => b.n - a.n).slice(0, 15).map(r => `<tr><td><b>${esc(r.o)}</b></td><td>${cs(r.h)} ${r.h === 'w' ? 'белые' : 'чёрные'}</td><td class="r num">${r.n}</td><td class="r num">${r.f ? Math.round(100 * r.s / r.f) + '%' : '–'}</td><td class="r num">${avg(r.a).toFixed(1)}</td></tr>`).join('')}</tbody></table></section></div>`;
   hover($('#ch'), acc.length - 1, i => `${gs[i].white} – ${gs[i].black}: ${acc[i]}`, i => openGame(gs[i]));
   if ($('#tt')) $('#tt').onclick = () => { go('train'); renderMist(); };
