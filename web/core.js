@@ -153,7 +153,7 @@ export function phases(mvs) {
 // ---------- объяснения ----------
 const GEN = { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя' };
 // Материальный итог варианта для стороны color; вариант обрывается на спокойной позиции.
-function swing(fen, pv, color) {
+export function swing(fen, pv, color) {
   const ch = new Chess(fen); let sum = 0, quiet = 0, first = null;
   for (let i = 0; i < Math.min(pv.length, 10); i++) {
     let m; try { m = ch.move(uciMove(pv[i])); } catch { break; }

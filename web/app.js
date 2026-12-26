@@ -483,7 +483,7 @@ function update() {
   const shapes = [];
   if (note) {
     const top = an.ev[ply - 1].lines?.[0]?.pv[0];
-    if (db.xai !== false) shapes.push(...Xai.visualShapes(m.before, m.lan, note, top, an.phase?.[ply - 1] ?? 1));
+    if (db.xai !== false) shapes.push(...Xai.visualShapes(m.before, m.lan, note, top, note.ph ?? 1));
     shapes.push(badgeShape(m.to, note.cls));
     if (top && top !== m.lan && !m.san.endsWith('#') && !['book', 'forced'].includes(note.cls)) shapes.unshift(arrow(top));
     const hit = C.isSerious(note.cls) && an.ev[ply].lines?.[0]?.pv[0]; // красным — чем соперник может наказать
