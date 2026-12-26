@@ -106,7 +106,6 @@ export function tiltStats(games) {
       lossStreak = 0;
       if (prevSc === 1) afterWin.push({ acc, sc });
     }
-    if ((!prev || gapMin > 20) && sc === 0) lossStreak = 1;
   }
 
   const pack = arr => arr.length ? {
@@ -176,6 +175,16 @@ export function skillRadar(games, tac) {
 export function weeklyGoal(games, tac) {
   const gs = games.filter(g => g.an && g.hero);
   const recent = [...gs].sort((a, b) => (b.ts || b.added || 0) - (a.ts || a.added || 0)).slice(0, 10);
+  // Пока своих разобранных партий меньше трёх, оценкам по осям не на чем стоять: цель — набрать данные.
+  if (gs.length < 3) {
+    return {
+      title: 'Разобрать свои партии',
+      detail: `Разобрано ${gs.length} из 3. После трёх своих партий появится цель по главному слабому месту.`,
+      current: `${gs.length}`, target: '3',
+      pct: Math.round(clamp(gs.length / 3 * 100, 10, 100)),
+      view: 'library',
+    };
+  }
   const radar = skillRadar(recent.length >= 3 ? recent : gs, tac);
   const tm = Tm.summary(gs);
   if (tm && tm.serious >= 5 && tm.fast / tm.serious >= 0.25) {
