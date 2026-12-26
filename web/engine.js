@@ -1,5 +1,7 @@
 // Связь с оболочкой и очередь запросов к Stockfish (UCI). Вне WebView2 оболочку заменяет webhost.js.
-const wv = window.chrome?.webview || (await import('./webhost.js')).default;
+const wv = typeof window === 'undefined'
+  ? { postMessage() {}, addEventListener() {} }
+  : (window.chrome?.webview || (await import('./webhost.js')).default);
 const handlers = {};
 wv.addEventListener('message', e => {
   const s = e.data, i = s.indexOf(' ');

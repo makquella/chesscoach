@@ -59,7 +59,7 @@ const themeNow = () => db.theme === 'auto' ? (sysDark.matches ? 'black' : 'white
 function applyTheme(animate) {
   const t = themeNow(), root = document.documentElement;
   const set = () => { root.dataset.theme = t; root.dataset.board = db.board; host.send(`theme ${db.theme} ${t}`); };
-  if (animate && root.dataset.theme !== t && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(set); else set();
+  if (animate && root.dataset.theme !== t && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(set); else set();
 }
 sysDark.onchange = () => { if (db.theme === 'auto') applyTheme(true); };
 $('#theme').onclick = () => { db.theme = themeNow() === 'black' ? 'white' : 'black'; save(); applyTheme(true); };
@@ -99,7 +99,7 @@ function openGame(g, at = 0) {
   if (!g.an && running?.id !== g.id) {
     // Открытая партия важнее любого другого разбора: тот уступает место и начнётся заново после неё.
     queue = queue.filter(id => id !== g.id);
-    if (running) { running.stop = true; queue.unshift(running.id); }
+    if (running) { running.stop = true; running.job?.cancel(); queue.unshift(running.id); }
     enqueue([g.id], true);
   }
   go('review'); if (stale(g)) backfill(g);
@@ -138,9 +138,9 @@ async function backfill(first) {
   if (filling) return;
   filling = true; let any = false;
   for (const g of [...(first ? [first] : []), ...db.games]) {
-    if (maia.dead || running) break;
+    if (running) break;
     if (old(g)) { C.refresh(g, book); any = true; save(); if (view === 'review' && cur?.id === g.id) update(); await sleep(0); }
-    if (stale(g) && await human(g)) { any = true; save(); if (view === 'review' && cur?.id === g.id) update(); }
+    if (!maia.dead && stale(g) && await human(g)) { any = true; save(); if (view === 'review' && cur?.id === g.id) update(); }
   }
   filling = false;
   if (any && view === 'progress') render();
@@ -168,10 +168,15 @@ async function runQueue() {
       if (ev && byId(g.id)) {
         const an = C.finish(g, ev, book), mvs = C.replay(g);
         for (const [i, n] of an.notes.entries()) if (n.sac) {
-          const r = await engine.search({ pos: `fen ${mvs[i].after} moves ${n.sac.uci}`, turn: mvs[i].color, movetime: PRESETS[db.preset][1], multipv: 1 }).promise;
+          if (running.stop) { ev = null; break; }
+          const job = engine.search({ pos: `fen ${mvs[i].after} moves ${n.sac.uci}`, turn: mvs[i].color, movetime: PRESETS[db.preset][1], multipv: 1 });
+          running.job = job;
+          const r = await job.promise;
+          running.job = null;
+          if (running.stop) { ev = null; break; }
           if (r?.length) C.explainSac(n, mvs[i].after, r[0]);
         }
-        g.an = { ...an, preset: db.preset }; await human(g); save();
+        if (ev && !running.stop) { g.an = { ...an, preset: db.preset }; await human(g); save(); }
       }
     } catch (e) { console.error(e); toast('Ошибка анализа: ' + e.message); }
     running = null; jobLabel();
@@ -188,7 +193,10 @@ async function refine(g, ev) {
   for (const i of todo) {
     if (running.stop) return false;
     running.at = i;
-    const res = await engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], movetime: 1000 }).promise;
+    const job = engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], movetime: 1000 });
+    running.job = job;
+    const res = await job.promise;
+    running.job = null;
     if (running.stop) return false;
     if (res?.length) { const b = res[0]; ev[i] = { ...(b.mate != null ? { mate: b.mate } : { cp: b.cp }), lines: res, only: ev[i].only }; }
     running.fixed++;
@@ -207,9 +215,13 @@ async function analyse(g, preset) {
     if (t && (i === n || ch.isGameOver() && !ch.isThreefoldRepetition())) ev[i] = t;
     else {
       if (view === 'review' && cur?.id === g.id && follow && !vari && ply !== i) { ply = i; update(); }
-      const res = await engine.search({
+      const job = engine.search({
         pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: ch.turn(), movetime: PRESETS[preset][1], newGame: running.i === 0,
-      }).promise;
+      });
+      running.job = job;
+      const res = await job.promise;
+      running.job = null;
+      if (running.stop) return null;
       if (!res?.length) throw new Error('движок не вернул оценку');
       const { pv, depth, ...score } = res[0];
       ev[i] = { ...score, lines: res, only: ch.moves().length === 1 };
@@ -560,14 +572,15 @@ const ccChanged = () => { if (view === 'library' && $('#cc')) { drawCC(); if (ta
 // Свежие партии разбираются сами. Первый раз берём три последние, дальше всё новое, но не больше десяти за раз.
 const autoIds = new Set();
 function autoNew() {
-  if (!db.auto || cc.error || !(cc.nick || li.nick) || cc.nick !== db.ccNick || cc.month !== cc.months.at(-1) || !cc.cache[cc.month]) return;
-  const all = Object.values(cc.cache[cc.month]).flat().sort((a, b) => b.t - a.t), first = db.seen?.nick !== cc.nick, ids = [];
+  if (!db.auto || !(cc.nick || li.nick) || cc.nick !== db.ccNick || li.nick !== db.liNick || cc.month !== cc.months.at(-1) || !cc.cache[cc.month]) return;
+  const all = Object.values(cc.cache[cc.month]).flat().sort((a, b) => b.t - a.t), seenKey = `${cc.nick || ''}|${li.nick || ''}`;
+  const first = db.seen?.key ? db.seen.key !== seenKey : !(db.seen?.nick === cc.nick && !li.nick), ids = [];
   if (!all.length || (!first && +all[0].t <= db.seen.t)) return;
   for (const x of (first ? all.slice(0, 3) : all.filter(x => +x.t > db.seen.t).slice(0, 10))) {
     const g = tryParse(x); if (!g || g.an || g.moves.length < 10) continue;
     ccAdd(x); g.fresh = true; ids.push(g.id);
   }
-  db.seen = { nick: cc.nick, t: +all[0].t }; save();
+  db.seen = { key: seenKey, nick: cc.nick, t: +all[0].t }; save();
   if (ids.length) { ids.forEach(id => autoIds.add(id)); enqueue(ids); if (view === 'today') render(); }
 }
 // Программу закрыли посреди фонового разбора: продолжаем.
@@ -603,13 +616,14 @@ function drawCC() {
       return `<button class="d ${k} ${key === cc.day && tab === 'day' ? 'on' : ''}" data-d="${key}" aria-label="${d}, ${plural(l.length, 'партия', 'партии', 'партий')}" title="Побед ${q[1]}, ничьих ${q.d}, поражений ${q[0]}"><b>${d}</b><small>${l.length}</small><u><i class="rw1" style="flex:${q[1]}"></i><i class="rwd" style="flex:${q.d}"></i><i class="rwl" style="flex:${q[0]}"></i><i style="flex:${Math.max(0, mx - l.length) * (l.length < mx ? .35 : 0)}"></i></u></button>`;
     }).join('')}</div>`;
   }
-  el.innerHTML = `<div class="nick">${db.ccNick ? `<h1 title="${esc(db.ccNick)}">${esc(db.ccNick)}</h1>` : ''}${form ? nickForm(false) : ''}
-  ${cc.error ? `<p style="margin-top:10px">${esc(cc.error)}</p>` : ''}${db.ccNick && !form ? `<div class="row"><button class="lnk" id="rf">Обновить партии</button><button class="lnk" id="en">Сменить ник</button></div>` : ''}${!cc.error && db.ccNick && !cc.month ? `<p class="mut">${cc.loading ? 'Загружаю партии…' : 'У этого игрока пока нет партий.'}</p>` : ''}</div>
+  const title = db.ccNick || db.liNick, canRefresh = (db.ccNick && !form) || (!db.ccNick && db.liNick);
+  el.innerHTML = `<div class="nick">${title ? `<h1 title="${esc(title)}">${esc(title)}</h1>` : ''}${form ? nickForm(false) : ''}
+  ${cc.error ? `<p style="margin-top:10px">${esc(cc.error)}</p>` : ''}${canRefresh ? `<div class="row"><button class="lnk" id="rf">Обновить партии</button>${db.ccNick && !form ? '<button class="lnk" id="en">Сменить ник</button>' : ''}</div>` : ''}${!cc.error && title && !cc.month ? `<p class="mut">${cc.loading || li.loading ? 'Загружаю партии…' : 'У этого игрока пока нет партий.'}</p>` : ''}</div>
   ${cal}<div class="foot"><button class="btn" id="imp">Вставить PGN</button><button class="btn" id="free">Пустая доска</button></div>`;
   if ($('#ccf')) bindNick();
   if (typed != null && $('#ccn')) { $('#ccn').value = typed; $('#ccn').focus(); }
   const on = (s, f) => { const b = $(s); if (b) b.onclick = f; };
-  on('#rf', () => refresh(ccChanged).then(() => toast('Список партий обновлён')));
+  on('#rf', () => Promise.all([refresh(ccChanged), liRefresh(ccChanged)]).then(() => toast('Список партий обновлён')));
   on('#en', () => { editNick = true; drawCC(); $('#ccn').focus(); $('#ccn').select(); });
   on('#pm', () => { tab = 'day'; openMonth(cc.months[mi - 1], ccChanged); }); on('#nm', () => { tab = 'day'; openMonth(cc.months[mi + 1], ccChanged); });
   on('#imp', importDlg); on('#free', () => openBoard());
@@ -652,11 +666,11 @@ function drawList(top) {
   el.innerHTML = `<div class="lh">${tabs}${head}</div><div class="rows ${tab}">${rows}</div>`;
   $('.rows').scrollTop = pos; bindTabs();
   if ($('#ad')) $('#ad').onclick = act;
-  if ($('#halt')) $('#halt').onclick = () => { queue = []; if (running) running.stop = true; for (const g of db.games) if (!g.an) g.fresh = false; save(); drawList(); };
+  if ($('#halt')) $('#halt').onclick = () => { queue = []; if (running) { running.stop = true; running.job?.cancel(); } for (const g of db.games) if (!g.an) g.fresh = false; save(); drawList(); };
   el.querySelectorAll('[data-x]').forEach(r => r.onclick = () => { try { openGame(ccAdd(list[r.dataset.x])); } catch (e) { toast('Партия не читается: ' + e.message); } });
   el.querySelectorAll('[data-id]').forEach(r => r.onclick = () => openGame(byId(r.dataset.id)));
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
-    if (b.dataset.sure) { const id = b.dataset.del; autoIds.delete(id); if (running?.id === id) running.stop = true; queue = queue.filter(x => x !== id); db.games = db.games.filter(g => g.id !== id); for (const k in db.srs) if (k.startsWith(id + ':')) delete db.srs[k]; if (cur?.id === id) cur = null; save(); jobLabel(); if (db.games.length || db.ccNick) drawList(); else renderLibrary(); }
+    if (b.dataset.sure) { const id = b.dataset.del; autoIds.delete(id); if (running?.id === id) { running.stop = true; running.job?.cancel(); } queue = queue.filter(x => x !== id); db.games = db.games.filter(g => g.id !== id); for (const k in db.srs) if (k.startsWith(id + ':')) delete db.srs[k]; if (cur?.id === id) cur = null; save(); jobLabel(); if (db.games.length || db.ccNick || db.liNick) drawList(); else renderLibrary(); }
     else { b.dataset.sure = 1; b.textContent = 'Удалить?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '✕'; } }, 3000); }
   });
 }
@@ -694,7 +708,7 @@ function settings() {
   d.querySelectorAll('[data-dv]').forEach(b => b.onclick = () => { db.device = b.dataset.dv; maia.use(db.device); again(); });
   d.querySelectorAll('[data-au]').forEach(b => b.onclick = () => { db.auto = b.dataset.au === 'true'; again(); if (db.auto) { autoNew(); autoResume(); } });
   d.querySelectorAll('[data-sn]').forEach(b => b.onclick = () => { sound.on = db.sound = b.dataset.sn === 'true'; again(); sound.play('move'); });
-  $('#lvl').onchange = e => { db.level = e.target.value; save(); backfill(cur?.free ? null : cur); };
+  if ($('#lvl')) $('#lvl').onchange = e => { db.level = e.target.value; save(); backfill(cur?.free ? null : cur); };
   $('#linick').onchange = e => {
     const n = e.target.value.trim();
     if (n && !/^[\w-]{2,30}$/.test(n)) return toast('Ник на Lichess: от 2 до 30 латинских букв, цифр, _ и -');
@@ -1170,7 +1184,7 @@ function endLine() {
     const box = s.errs ? 0 : Math.min(5, was.box + 1);
     db.srs[key] = { box, due: Date.now() + (s.errs ? 6e5 : INTERVAL[box] * DAY) }; mark('o'); jobLabel();
     const q = s.queue[0], nk = q ? q.k : nextLine(s.c), nc = q ? q.c : s.c;
-    slab({ cls: s.errs ? undefined : 'win', big: s.errs ? 'Почти' : 'Выучено', label: s.errs ? `Не сразу: ${plural(s.errs, 'ход', 'хода', 'ходов')}` : 'Ни одной ошибки', text: `<p>${s.errs ? 'Пройди вариант ещё раз, пока он свежий в памяти.' : 'Повторим через ' + plural(INTERVAL[box], 'день', 'дня', 'дней') + '. А пока можешь доиграть эту позицию с Maia.'}</p>` });
+    slab({ cls: s.errs ? undefined : 'win', big: s.errs ? 'Почти' : 'Выучено', label: s.errs ? `Не сразу: ${plural(s.errs, 'ход', 'хода', 'ходов')}` : 'Ни одной ошибки', text: `<p>${s.errs ? 'Пройди вариант ещё раз, пока он свежий в памяти.' : 'Повторим через ' + plural(INTERVAL[box], 'день', 'дня', 'дней') + `. А пока можешь доиграть эту позицию с ${FOE}.`}</p>` });
     a.innerHTML = `<button id="prac">Доиграть с ${FOE}</button>${s.errs ? '<button class="pri" id="nx">Ещё раз</button>' : nk != null ? '<button class="pri" id="nx">Следующий вариант</button>' : '<button class="pri" id="nx">К дебюту</button>'}`;
     $('#prac').onclick = e => practice(e.currentTarget, s.c, s.L.map(m => m.lan));
     if (planned('o')) { if (s.errs) { $('#prac').id = 'pl'; $('#pl').textContent = 'К плану'; $('#pl').onclick = () => go('today'); } else $('#nx').textContent = 'К плану'; }
@@ -1360,15 +1374,21 @@ function clockTake() { const now = performance.now(), { P, side } = clock; P.clk
 function clockStop() { if (!clock) return; clockTake(); clearInterval(clock.id); clock = null; save(); }
 function clockRun(P, side) {
   if (clock?.P === P && clock.side === side) return;
-  clockStop(); let n = 0, tick = 11;
+  clockStop(); let tick = 11, n = 0;
   clock = { P, side, t0: performance.now(), id: setInterval(() => {
     const left = clockTake(), s = Math.ceil(left / 1000);
     drawClocks(P);
     if (side === P.side && s <= 10 && s < tick && left) { tick = s; sound.play('low'); }
-    if (++n % 50 === 0) save();
     if (!left) { P.flag = side; clockStop(); thinking = null; drawPlay(); }
+    if (++n % 50 === 0) save(); // остаток на часах не пропадёт, если программа закроется аварийно
   }, 100) };
 }
+// Свернул приложение — часы на паузе; вернулся — снова идут у того, чей ход.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (clock) clockStop(); return; }
+  if (view === 'play' && db.play?.tc && !clock && $('#board')) drawPlay();
+});
+addEventListener('beforeunload', () => { if (clock) clockStop(); });
 function drawClocks(P) {
   for (const c of ['w', 'b']) { const el = $('#ck-' + c); if (!el) continue; el.textContent = clkText(P.clk[c]); el.classList.toggle('on', clock?.side === c); el.classList.toggle('short', P.clk[c] < 2e4); }
 }
@@ -1499,7 +1519,7 @@ host.on('data', async s => {
   if (!PRESETS[db.preset]) db.preset = 'normal';
   applyTheme(); maia.use(db.device); sound.on = db.sound;
   await Promise.all([fetch('book.json').then(r => r.json()).then(b => { book = b; }), T.load()].map(p => p.catch(e => console.error(e))));
-  go(db.ccNick || db.games.some(g => g.an) ? 'today' : 'library'); window.ready = true; lastPoll = Date.now();
+  go(db.ccNick || db.liNick || db.games.some(g => g.an) ? 'today' : 'library'); window.ready = true; lastPoll = Date.now();
   if (db.ccNick) connect(db.ccNick, ccChanged);
   if (db.liNick) liConnect(db.liNick, ccChanged);
   autoResume(); backfill();
