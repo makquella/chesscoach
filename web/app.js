@@ -34,15 +34,17 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 // Значки фигур в нотации рисуем силуэтами с доски.
 const FG = { '♔': ['k', 'король'], '♕': ['q', 'ферзь'], '♖': ['r', 'ладья'], '♗': ['b', 'слон'], '♘': ['n', 'конь'] };
 const rich = s => esc(s).replace(/([♔♕♖♗♘])(\S*)/g, (_, c, t) => `<span class="nw"><i class="fg ${FG[c][0]}" role="img" aria-label="${FG[c][1]}"></i>${t}</span>`);
-// Пресеты разбора: целевая глубина и потолок времени (мс) как предохранитель.
+// Пресеты разбора: целевая глубина и потолок. Основной движок (браузер, телефон, мало ядер) ограничен временем (ms),
+// пул однопоточных процессов в программе для Windows — числом узлов (nodes): так каждый процесс доходит до глубины
+// на любом процессоре, а результат одинаков от запуска к запуску.
 // phone — умолчание веб-версии: телефону глубокий проход слишком долгий, ошибки потом уточняются точнее (refine).
 const PRESETS = {
-  phone:  { name: 'Телефон', depth: 14, ms: 300 },
-  fast:   { name: 'Быстро',  depth: 16, ms: 400 },
-  normal: { name: 'Обычно',  depth: 18, ms: 1000 },
-  deep:   { name: 'Глубоко', depth: 22, ms: 3000 },
+  phone:  { name: 'Телефон', depth: 14, ms: 300, nodes: 400000 },
+  fast:   { name: 'Быстро',  depth: 16, ms: 400, nodes: 800000 },
+  normal: { name: 'Обычно',  depth: 18, ms: 1000, nodes: 2000000 },
+  deep:   { name: 'Глубоко', depth: 22, ms: 3000, nodes: 12000000 },
 };
-const SHALLOW_DEPTH = 12;
+const SHALLOW_DEPTH = 12, SHALLOW_NODES = 200000;
 const BOARDS = { graphite: 'Графит', wood: 'Дерево', green: 'Зелёная', blue: 'Синяя' };
 const DAY = 864e5, INTERVAL = [0, 1, 3, 7, 16, 35];
 const LOUD = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
@@ -265,8 +267,9 @@ function stopRunning() {
   }
 }
 function trackJob(job) {
-  running?.jobs.add(job);
-  return job.promise.finally(() => running?.jobs.delete(job));
+  const run = running;
+  run?.jobs.add(job);
+  return job.promise.finally(() => run?.jobs.delete(job));
 }
 // ---------- анализ ----------
 function enqueue(ids, front) { queue = front ? [...ids, ...queue] : [...queue, ...ids.filter(i => !queue.includes(i))]; runQueue(); }
@@ -287,13 +290,13 @@ async function runQueue() {
         const an = C.finish(g, ev, book), mvs = C.replay(g);
         for (const [i, n] of an.notes.entries()) if (n.sac) {
           if (running.stop) { ev = null; break; }
-          const r = await trackJob(engine.search({ pos: `fen ${mvs[i].after} moves ${n.sac.uci}`, turn: mvs[i].color, depth: pr.depth, movetime: pr.ms, multipv: 1 }));
+          const r = await trackJob(engine.search({ pos: `fen ${mvs[i].after} moves ${n.sac.uci}`, turn: mvs[i].color, depth: pr.depth, movetime: pr.ms, nodes: pr.nodes, multipv: 1, batch: true }));
           if (running.stop) { ev = null; break; }
           if (r?.length) C.explainSac(n, mvs[i].after, r[0]);
         }
         if (ev && !running.stop) { g.an = { ...an, preset: db.preset }; lastDone = g; saveGame(g); save(); }
       }
-    } catch (e) { console.error(e); toast('Ошибка анализа: ' + e.message); }
+    } catch (e) { stopRunning(); console.error(e); toast('Ошибка анализа: ' + e.message); }
     clearAnalysisUi();
     running = null; jobLabel();
     if (view === 'library') { drawCC(); drawList(); } else if (view === 'progress' || view === 'today' || (view === 'review' && cur?.id === g.id)) render();
@@ -305,20 +308,21 @@ async function refine(g, ev) {
   const mvs = C.replay(g), ids = new Set();
   C.finish(g, ev, book).notes.forEach((q, i) => { if (['mistake', 'blunder', 'miss'].includes(q.cls)) ids.add(i).add(i + 1); });
   const todo = [...ids].filter(i => ev[i]?.lines).sort((a, b) => b - a).slice(0, 12);
-  running.fix = todo.length; running.fixed = 0;
+  const run = running;
+  run.fix = todo.length; run.fixed = 0;
   const runOne = async i => {
-    if (running.stop) return;
-    running.at = i;
+    if (run.stop) return;
+    run.at = i;
     scheduleAnalysisUi(g.id);
-    const res = await trackJob(engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms }));
-    if (running.stop) return;
+    const res = await trackJob(engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms, nodes: PRESETS.normal.nodes, batch: true }));
+    if (run.stop) return;
     if (res?.length) { const b = res[0]; ev[i] = { ...(b.mate != null ? { mate: b.mate } : { cp: b.cp }), lines: res, only: ev[i].only }; }
-    running.fixed++;
+    run.fixed++;
     scheduleAnalysisUi(g.id);
   };
   if (engine.pool > 1) await Promise.all(todo.map(runOne));
-  else for (const i of todo) { if (running.stop) return false; await runOne(i); }
-  return !running.stop;
+  else for (const i of todo) { if (run.stop) return false; await runOne(i); }
+  return !run.stop;
 }
 // Идём с конца партии: в пуле позиции раздаются процессам параллельно, в одном потоке — с конца к началу.
 async function analyse(g, preset) {
@@ -346,6 +350,7 @@ async function analyse(g, preset) {
           turn: ch.turn(),
           depth: shallow ? Math.min(SHALLOW_DEPTH, pr.depth) : pr.depth,
           mt: only ? Math.min(150, pr.ms) : inBook ? Math.min(120, pr.ms) : pr.ms,
+          nodes: shallow ? SHALLOW_NODES : pr.nodes,
           mpv: shallow ? 1 : 3,
           only,
         });
@@ -353,18 +358,20 @@ async function analyse(g, preset) {
     }
     ch.undo();
   }
+  // run — этот разбор: если он прервётся ошибкой, задачи, ещё идущие в пуле, не тронут следующий.
+  const run = running;
   const runItem = async item => {
-    if (running.stop) return;
-    running.at = item.i;
+    if (run.stop) return;
+    run.at = item.i;
     scheduleAnalysisUi(g.id);
     const res = await trackJob(engine.search({
-      pos: item.pos, turn: item.turn, depth: item.depth, movetime: item.mt, multipv: item.mpv,
+      pos: item.pos, turn: item.turn, depth: item.depth, movetime: item.mt, nodes: item.nodes, multipv: item.mpv, batch: true,
     }));
-    if (running.stop) return;
-    if (!res?.length) throw new Error('движок не вернул оценку');
+    if (run.stop) return;
+    if (!res?.length) { run.stop = true; throw new Error('движок не вернул оценку'); }
     const { pv, depth: _depth, ...score } = res[0];
     ev[item.i] = { ...score, lines: res, only: item.only };
-    running.i++;
+    run.i++;
     scheduleAnalysisUi(g.id);
   };
   if (engine.pool > 1) {
@@ -388,6 +395,7 @@ async function analyse(g, preset) {
         turn,
         depth: Math.min(SHALLOW_DEPTH, pr.depth),
         mt: Math.min(150, pr.ms),
+        nodes: SHALLOW_NODES,
         mpv: 1,
         only: true,
       });

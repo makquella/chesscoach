@@ -20,81 +20,83 @@ export function engineStrengthCommands(elo) {
   return ['setoption name UCI_LimitStrength value false', `setoption name Skill Level value ${skill}`];
 }
 
+// Движок: основной процесс на все потоки для живых запросов (игра, тренажёры, оценка на доске) и, в программе
+// для Windows, пул однопоточных процессов для разбора партий (batch). Позиции разбора считаются в пуле до глубины
+// с потолком по числу узлов (nodes) и с чистым хешем: результат не зависит от того, какой процесс и когда взял
+// позицию, и одинаков от запуска к запуску.
 export class Engine {
   constructor(onError) {
-    this.q = []; this.workers = []; this.pool = 1; this.gameGen = 0; this.onError = onError;
-    host.on('uci', l => this.#line(this.workers[0], l));
-    host.on('exit', () => this.#died(this.workers[0], 'процесс движка завершился'));
-    host.on('enginefail', m => this.#died(this.workers[0], m));
-    host.on('uciw', s => {
-      const i = s.indexOf(' ');
-      if (i > 0) this.#line(this.workers[+s.slice(0, i)], s.slice(i + 1));
-    });
-    host.on('exitw', s => {
-      const i = s.indexOf(' '), id = i < 0 ? +s : +s.slice(0, i);
-      this.#died(this.workers[id], (i < 0 ? '' : s.slice(i + 1)) || 'процесс движка завершился');
-    });
-    host.on('enginefailw', s => {
-      const i = s.indexOf(' '), id = i < 0 ? +s : +s.slice(0, i);
-      this.#died(this.workers[id], i < 0 ? 'ошибка запуска движка' : s.slice(i + 1));
-    });
+    this.q = []; this.bq = []; this.main = null; this.workers = []; this.gameGen = 0; this.onError = onError;
+    host.on('uci', l => this.#line(this.main, l));
+    host.on('exit', () => this.#died(this.main, 'процесс движка завершился'));
+    host.on('enginefail', m => this.#died(this.main, m));
+    const idOf = s => { const i = s.indexOf(' '); return [this.workers[+(i < 0 ? s : s.slice(0, i))], i < 0 ? '' : s.slice(i + 1)]; };
+    host.on('uciw', s => { const [w, l] = idOf(s); if (l) this.#line(w, l); });
+    host.on('exitw', s => { const [w, m] = idOf(s); this.#died(w, m || 'процесс движка завершился'); });
+    host.on('enginefailw', s => { const [w, m] = idOf(s); this.#died(w, m || 'ошибка запуска движка'); });
   }
+  // Сколько позиций разбора считается одновременно.
+  get pool() { return this.workers.filter(w => !w.off).length || 1; }
   start(cores, pool = 1) {
     this.cores = cores;
-    this.pool = Math.max(1, Math.min(8, Math.floor(pool || 1)));
-    this.gameGen = 0;
-    this.workers = Array.from({ length: this.pool }, (_, id) => ({ id, ready: false, cur: null, mpv: 0, elo: 0, gameGen: 0, fails: 0 }));
-    for (const w of this.workers) this.#spawn(w);
+    const n = pool > 1 ? Math.min(8, Math.floor(pool)) : 0;
+    const mk = (id, main) => ({ id, main, ready: false, cur: null, mpv: 0, elo: 0, gameGen: -1, fails: 0, off: false });
+    this.main = mk(-1, true);
+    this.workers = Array.from({ length: n }, (_, id) => mk(id, false));
+    for (const w of [this.main, ...this.workers]) this.#spawn(w);
   }
   #spawn(w) {
-    if (this.pool > 1) { host.send('enginew ' + w.id); host.send('uciw ' + w.id + ' uci'); }
-    else { host.send('engine'); host.send('uci uci'); }
+    if (w.main) { host.send('engine'); host.send('uci uci'); } else { host.send('enginew ' + w.id); host.send('uciw ' + w.id + ' uci'); }
   }
-  #send(w, cmd) {
-    host.send(this.pool > 1 ? `uciw ${w.id} ${cmd}` : 'uci ' + cmd);
-  }
+  #send(w, cmd) { host.send(w.main ? 'uci ' + cmd : `uciw ${w.id} ${cmd}`); }
   newGame() { this.gameGen++; }
   #died(w, msg) {
     if (!w) return;
     w.ready = false; w.mpv = 0; w.elo = 0; w.gameGen = -1;
-    if (w.cur) {
-      const j = w.cur; w.cur = null;
-      if (!j.dead) this.q.unshift(j);
-    }
+    if (w.cur) { const j = w.cur; w.cur = null; if (!j.dead) this.#queue(j).unshift(j); }
     if (++w.fails > 3) {
-      if (this.workers.every(x => x.fails > 3)) this.onError(msg);
-      else this.#pump();
+      if (w.main) { this.onError(msg); return; }
+      // Процесс пула не поднимается: разбор продолжит основной движок.
+      w.off = true;
+      if (this.workers.every(x => x.off)) { this.q.push(...this.bq); this.bq = []; }
+      this.#pump();
       return;
     }
     this.#pump();
-    setTimeout(() => { if (this.workers[w.id] === w) this.#spawn(w); }, 300);
+    setTimeout(() => { if (this.main === w || this.workers[w.id] === w) this.#spawn(w); }, 300);
   }
+  #queue(j) { return j.batch && this.workers.some(w => !w.off) ? this.bq : this.q; }
   // pos — хвост команды position. Живой анализ (live) идёт вперёд очереди и вытесняет предыдущий живой.
-  search({ pos, turn, movetime, depth, multipv = 3, elo = 0, live = false, newGame = false, onInfo }) {
+  search({ pos, turn, movetime, depth, nodes, multipv = 3, elo = 0, live = false, newGame = false, batch = false, onInfo }) {
     if (newGame) this.gameGen++;
-    const job = { pos, turn, movetime, depth, multipv, elo, live, onInfo, lines: [] };
+    const job = { pos, turn, movetime, depth, nodes, multipv, elo, live, batch, onInfo, lines: [] };
     const promise = new Promise(r => { job.done = r; });
-    if (live) { this.cancelLive(); this.q.unshift(job); } else this.q.push(job);
+    const q = this.#queue(job);
+    if (live) { this.cancelLive(); q.unshift(job); } else q.push(job);
     this.#pump();
     return { promise, cancel: () => this.#cancel(job) };
   }
   cancelLive() {
     for (const j of this.q.filter(j => j.live)) this.#cancel(j);
-    for (const w of this.workers) if (w.cur?.live) this.#cancel(w.cur);
+    if (this.main?.cur?.live) this.#cancel(this.main.cur);
   }
   #cancel(job) {
     if (job.dead) return;
     job.dead = true;
-    const w = this.workers.find(x => x.cur === job);
+    const w = [this.main, ...this.workers].find(x => x?.cur === job);
     if (w) this.#send(w, 'stop');
-    else this.q = this.q.filter(j => j !== job);
+    else { this.q = this.q.filter(j => j !== job); this.bq = this.bq.filter(j => j !== job); }
     job.done(null);
   }
   #pump() {
-    for (const w of this.workers) {
-      if (!w.ready || w.cur || !this.q.length) continue;
-      const j = w.cur = this.q.shift();
-      if (w.gameGen !== this.gameGen) { w.gameGen = this.gameGen; this.#send(w, 'ucinewgame'); }
+    for (const w of [this.main, ...this.workers]) {
+      if (!w || !w.ready || w.cur || w.off) continue;
+      const q = w.main ? this.q : this.bq;
+      if (!q.length) continue;
+      const j = w.cur = q.shift();
+      // В пуле каждая позиция начинается с чистого хеша; основной движок чистит хеш между партиями.
+      if (!w.main) this.#send(w, 'ucinewgame');
+      else if (w.gameGen !== this.gameGen) { w.gameGen = this.gameGen; this.#send(w, 'ucinewgame'); }
       const wantElo = j.elo || 0;
       if (wantElo !== w.elo) {
         w.elo = wantElo;
@@ -102,18 +104,21 @@ export class Engine {
       }
       if (j.multipv !== w.mpv) { w.mpv = j.multipv; this.#send(w, 'setoption name MultiPV value ' + j.multipv); }
       this.#send(w, 'position ' + j.pos);
-      this.#send(w, 'go' + (j.depth ? ' depth ' + j.depth : '') + (j.movetime ? ' movetime ' + j.movetime : ''));
+      // Пул: глубина и потолок по узлам (одинаково на любом процессоре). Основной: глубина и потолок по времени.
+      const lim = !w.main && j.nodes ? ' nodes ' + j.nodes : j.movetime ? ' movetime ' + j.movetime : '';
+      this.#send(w, 'go' + (j.depth ? ' depth ' + j.depth : '') + lim);
     }
   }
   #line(w, l) {
     if (!w) return;
     if (l === 'uciok') {
-      if (this.pool > 1) {
-        this.#send(w, 'setoption name Threads value 1');
-        this.#send(w, 'setoption name Hash value 64');
-      } else {
+      const pooled = this.workers.length > 0;
+      if (w.main) {
         this.#send(w, `setoption name Threads value ${Math.max(1, this.cores - 2)}`);
-        this.#send(w, 'setoption name Hash value 512');
+        this.#send(w, `setoption name Hash value ${pooled ? 256 : 512}`);
+      } else {
+        this.#send(w, 'setoption name Threads value 1');
+        this.#send(w, 'setoption name Hash value 32');
       }
       this.#send(w, 'isready');
     } else if (l === 'readyok') { w.ready = true; this.#pump(); }
