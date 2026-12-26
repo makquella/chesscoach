@@ -507,3 +507,10 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 .wgbar{height:6px;background:var(--t2);overflow:hidden;margin:4px 0}
 .wgbar i{display:block;height:100%;background:var(--ink)}
 @media(max-width:700px){.radar-sec{grid-template-columns:1fr}.wgoal{padding:16px}}
+/* зал расчёта */
+.calc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:10px}
+.calc-grid .egc{padding:14px;border:2px solid var(--ink);display:flex;flex-direction:column;gap:6px;text-align:left}
+.calc-grid .egc:hover{background:var(--t1)}
+.blind-line{display:flex;flex-wrap:wrap;gap:6px;font-size:13.5px;font-family:var(--disp)}
+.blind-line .foe{opacity:.65}
+@media(max-width:700px){.calc-grid{grid-template-columns:1fr}}
