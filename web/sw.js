@@ -1,6 +1,6 @@
 // Офлайн для веб-версии: оболочка и движок кладутся в кэш сразу, остальное — при первом запросе.
 // VER меняй, чтобы сбросить кэш целиком.
-const VER = 'cc-18', CORE = ['./', 'style.css', 'lib/cg.css', 'theme.js', 'app.js', 'engine.js', 'webhost.js', 'manifest.webmanifest',
+const VER = 'cc-19', CORE = ['./', 'style.css', 'lib/cg.css', 'theme.js', 'app.js', 'engine.js', 'webhost.js', 'manifest.webmanifest',
   'sf/stockfish-19-lite-single.js', 'sf/stockfish-19-lite.js', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(VER).then(c => c.addAll(CORE)).then(() => self.skipWaiting())));

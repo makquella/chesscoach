@@ -18,6 +18,7 @@ import * as Rush from './rush.js';
 import * as Calc from './calc.js';
 import * as Think from './think.js';
 import * as Traps from './traps.js';
+import * as Struct from './struct.js';
 import * as Xai from './xai.js';
 import * as AiCoach from './aicoach.js';
 import * as Backup from './backup.js';
@@ -1197,7 +1198,7 @@ function renderOpList() {
     <span class="sq" role="img" aria-label="Выучено ${c.lines.filter((l, k) => db.srs[opKey(c, k)]?.box).length} из ${c.lines.length}">${c.lines.map((l, k) => `<i class="${opState(c, k)}"></i>`).join('')}</span>${s.n ? `<small>${plural(s.n, 'партия', 'партии', 'партий')}, ${Math.round(100 * s.s / s.n)}% очков</small>` : ''}</span></button>`; };
   main.innerHTML = `<div class="ops"><div class="oph"><div><h1>Дебюты</h1><p>${weak ? `Больше всего очков уходит здесь: ${esc(weak.name)}, ${plural(s.n, 'партия', 'партии', 'партий')}, ${Math.round(100 * s.s / s.n)}% очков. Начни с этого дебюта.` : 'Выбери один дебют за белых и пару за чёрных: ответ на e4 и ответ на d4. Этого хватит надолго.'}</p></div>
   ${due.length ? `<button class="btn pri" id="rep">Повторить ${plural(due.length, 'вариант', 'варианта', 'вариантов')}</button>` : weak ? '<button class="btn pri" id="weak">Учить</button>' : ''}</div>
-  ${[['w', 'Белыми'], ['b', 'Чёрными']].map(([c, t]) => `<section class="half ${c}"><h2>${t}</h2>${COURSES.filter(x => x.side === c).map(row).join('')}</section>`).join('')}${R.section()}${Traps.section()}</div>`;
+  ${[['w', 'Белыми'], ['b', 'Чёрными']].map(([c, t]) => `<section class="half ${c}"><h2>${t}</h2>${COURSES.filter(x => x.side === c).map(row).join('')}</section>`).join('')}${R.section()}${Struct.section()}${Traps.section()}</div>`;
   main.querySelectorAll('.oprow').forEach(b => {
     const c = COURSES.find(c => c.id === b.dataset.c), L = lineMv(c.lines[0]);
     Chessground(b.firstChild, { fen: L.at(-1).after, orientation: col(c.side), viewOnly: true, coordinates: false, animation: { enabled: false } });
@@ -1205,12 +1206,13 @@ function renderOpList() {
   });
   if ($('#rep')) $('#rep').onclick = () => startLine(due[0].c, due[0].k, true, due.slice(1));
   if ($('#weak')) $('#weak').onclick = () => { opn = weak; main.scrollTop = 0; renderOpenings(); };
-  R.bind(main); Traps.bind(main);
+  R.bind(main); Struct.bind(main); Traps.bind(main);
 }
 // Репертуар из своих партий живёт в repertoire.js: передаём ему помощники отсюда.
-const opMini = (el, fen, side, last, shapes) => Chessground(el, { fen, orientation: col(side), viewOnly: true, coordinates: false, animation: { enabled: false }, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : undefined, drawable: { enabled: false, brushes: BRUSH, autoShapes: shapes } });
+const opMini = (el, fen, side, last, shapes = []) => Chessground(el, { fen, orientation: col(side), viewOnly: true, coordinates: false, animation: { enabled: false }, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : undefined, drawable: { enabled: false, brushes: BRUSH, autoShapes: shapes } });
 const opBack = () => { les = opn = null; main.scrollTop = 0; renderOpenings(); };
 R.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, engine, sleep, toast, openGame, maiaPolicy: pos => maia.policy(heroLevel(), pos), maiaDead: () => !!maia.dead, sparring: h => Play.sparring(h.fen, h.side, { mode: 'coach' }), back: opBack, INTERVAL, DAY, mini: opMini });
+Struct.init({ db: () => db, esc, plural, mini: opMini, sparring: (fen, side) => Play.sparring(fen, side, { mode: 'coach' }) });
 Traps.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, sleep, back: opBack, INTERVAL, DAY, mini: opMini });
 const weakest = () => { const st = new Map(COURSES.map(c => [c, opStats(c)])); return COURSES.filter(c => st.get(c).n >= 3 && c.lines.some((l, k) => opState(c, k) === 'new')).sort((a, b) => lost(st.get(b)) - lost(st.get(a)))[0]; };
 const lost = s => s.n - s.s;
