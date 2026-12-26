@@ -1,0 +1,7 @@
+# Раз в месяц предлагает обновить версии GitHub Actions в workflow.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
