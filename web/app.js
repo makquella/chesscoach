@@ -2,7 +2,8 @@ import { Chess, DEFAULT_POSITION } from './lib/chess.js';
 import { Chessground } from './lib/chessground.min.js';
 import { host, Engine } from './engine.js';
 import * as C from './core.js';
-import { cc, connect, openMonth, refresh, KIND, tcText, dayKey } from './chesscom.js';
+import { cc, connect, openMonth, loadMonth, refresh, KIND, tcText, dayKey } from './chesscom.js';
+import * as Bulk from './bulk.js';
 import { li, liConnect, liRefresh } from './lichess.js';
 import { maia, LEVELS, nearest, adjustRating, BROWSER } from './maia.js';
 // В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
@@ -56,6 +57,7 @@ const ico = k => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${ICO[k]}
 
 let db = { games: [], nicks: [], ccNick: '', liNick: '', preset: 'normal', srs: {}, theme: 'auto', board: 'graphite', level: 'auto', device: 'gpu', play: null, auto: true, sound: true, xai: true, ai: { ...AiCoach.DEFAULT_AI }, tac: null, days: {}, plan: null, seen: null };
 let book = {}, view = 'library', queue = [], running = null;
+let bulk = null, collecting = null; // «Разобрать все»: { ids } поставленных партий и идущий сбор
 let cur = null;      // открытая партия
 let ply = 0;         // сколько полуходов сделано
 let vari = null;     // { base, line:[{san,uci,fen}], idx }
@@ -415,7 +417,8 @@ async function analyse(g, preset) {
   return running.stop ? null : ev;
 }
 function jobLabel() {
-  $('#job').textContent = running ? `Разбираю ${running.i} из ${running.n}` + (queue.length ? `, в очереди ${queue.length}` : '') : '';
+  const bp = bulkProgress();
+  $('#job').textContent = running ? (bp ? `Разбор всех: ${bp.done + 1} из ${bp.total}, позиция ${running.i} из ${running.n}` : `Разбираю ${running.i} из ${running.n}` + (queue.length ? `, в очереди ${queue.length}` : '')) : '';
   const b = $('#jobbar'); b.classList.toggle('on', !!running); if (running) b.style.setProperty('--p', 100 * running.i / running.n + '%');
   const w = $('.ac.run'); if (w && running) w.textContent = Math.round(100 * running.i / running.n) + '%';
   $('#due').textContent = duePuzzles().length + dueTacs().length || ''; $('#dueop').textContent = dueLines().length + R.due().length + Traps.due().length || ''; $('#dueeg').textContent = Endings.dueEndings().length || '';
@@ -864,7 +867,52 @@ function autoNew() {
   if (ids.length) { ids.forEach(id => autoIds.add(id)); enqueue(ids); if (view === 'today') render(); }
 }
 // Программу закрыли посреди фонового разбора: продолжаем.
-function autoResume() { const ids = db.games.filter(g => g.fresh && !g.an).map(g => g.id); if (db.auto && ids.length) { ids.forEach(id => autoIds.add(id)); enqueue(ids); } }
+function autoResume() {
+  const ids = db.games.filter(g => g.fresh && !g.an).map(g => g.id); if (db.auto && ids.length) { ids.forEach(id => autoIds.add(id)); enqueue(ids); }
+  // «Разобрать все» продолжается после перезапуска, даже если автоматический разбор выключен.
+  const rest = db.games.filter(g => g.bulk && !g.an).map(g => g.id);
+  if (rest.length) { bulk = { ids: rest }; enqueue(rest); }
+}
+
+// ---------- «Разобрать все» ----------
+function bulkProgress() {
+  const p = Bulk.progress(bulk, queue, running?.id);
+  if (p?.over) bulk = null;
+  return p && !p.over ? p : null;
+}
+function bulkStop() { if (collecting) collecting.stop = true; if (bulk) for (const id of bulk.ids) { const g = byId(id); if (g && !g.an) g.bulk = false; } bulk = null; }
+function bulkDlg() {
+  const d = dialog(`<h2>Разобрать все партии</h2><p>Разберу партии, которые ещё не разобраны, начиная с новых. Разбор идёт в фоне: программой можно пользоваться, а остановить его можно кнопкой «Остановить» в списке партий.</p>
+  <div class="opt" style="margin:14px 0">${Bulk.CHOICES.map(([n, t], i) => `<button data-bn="${i}">${t}</button>`).join('')}</div>
+  <p class="mut" id="bst">${db.ccNick || db.liNick ? 'Партии подтянутся с chess.com и Lichess за все месяцы, до которых дойдёт счёт.' : 'Возьму сохранённые партии.'}</p><div class="row"><button class="btn" id="bcl">Отмена</button></div>`);
+  $('#bcl').onclick = () => { if (collecting) collecting.stop = true; d.close(); };
+  d.querySelectorAll('[data-bn]').forEach(b => b.onclick = () => bulkStart(Bulk.CHOICES[+b.dataset.bn][0], d));
+}
+async function bulkStart(limit, d) {
+  if (collecting) return;
+  const run = collecting = { stop: false }, st = $('#bst');
+  d.querySelectorAll('[data-bn]').forEach(b => { b.disabled = true; });
+  const busy = id => queue.includes(id) || running?.id === id;
+  let got = [];
+  try {
+    if (cc.months.length) got = await Bulk.collect({
+      months: cc.months, load: m => loadMonth(m), itemsOf: m => Bulk.flatMonth(cc.cache[m]), parse: tryParse, busy, limit,
+      stopped: () => run.stop, onMonth: (m, n) => { if (st) st.textContent = `Смотрю ${m.replace('/', '.')}: найдено ${plural(n, 'партия', 'партии', 'партий')}`; },
+    });
+  } catch (e) { toast('Не удалось загрузить партии: ' + e.message); }
+  collecting = null;
+  if (run.stop) return;
+  // Сохранённые партии не из календаря (вставленный PGN, партии с Maia) — после, тоже новыми первыми.
+  const seen = new Set(got.map(x => x.g.id)), saved = [...db.games].sort((a, b) => (b.ts || b.added || 0) - (a.ts || a.added || 0));
+  got.push(...Bulk.pick(saved, { parse: g => g, busy, limit: limit - got.length, seen }));
+  if (!got.length) { if (st) st.textContent = 'Всё уже разобрано.'; d.querySelectorAll('[data-bn]').forEach(b => { b.disabled = false; }); return; }
+  const ids = got.map(({ x, g }) => { const a = byId(g.id) || ccAdd(x); a.bulk = true; return a.id; });
+  save();
+  bulk = { ids: [...new Set([...(bulk?.ids || []), ...ids])] };
+  enqueue(ids); d.close();
+  toast(`В очереди ${plural(ids.length, 'партия', 'партии', 'партий')}. Разбор идёт в фоне.`);
+  if (view === 'library') drawList();
+}
 const ccGame = new Map(); // чтобы не разбирать PGN одного дня повторно
 function ccParse(x) {
   let g = ccGame.get(x.url);
@@ -939,7 +987,9 @@ function drawList(top) {
   const fq = document.activeElement?.id === 'lq' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const pos = top ? 0 : $('.rows')?.scrollTop || 0, idle = g => g && !g.an && !queue.includes(g.id) && running?.id !== g.id;
   const tabs = db.ccNick || db.liNick ? `<div class="tabs"><button data-t="day" class="${tab === 'day' ? 'on' : ''}">По дням</button><button data-t="all" class="${tab === 'all' ? 'on' : ''}">Мои разборы, ${db.games.length}</button></div>` : '';
-  const halt = queue.length || running ? '<button class="btn" id="halt">Остановить</button>' : '';
+  const bp = bulkProgress();
+  const halt = (bp ? `<span class="mut num">Разбор всех: ${bp.done} из ${bp.total}</span>` : '') + (queue.length || running ? '<button class="btn" id="halt">Остановить</button>' : '');
+  const aall = !bp && (db.ccNick || db.liNick || db.games.some(g => !g.an)) ? '<button class="btn" id="aall">Разобрать все</button>' : '';
   let head = '', rows = '', act = null, list = [];
   if (tab === 'day') {
     list = cc.cache[cc.month]?.[cc.day] || [];
@@ -947,7 +997,7 @@ function drawList(top) {
     if (!cc.day) { el.innerHTML = `<div class="lh">${tabs}<h1>${cc.loading ? 'Загружаю' : 'Партий нет'}</h1></div><p class="none">${cc.loading ? 'Забираю список партий с chess.com.' : esc(cc.error || 'В этом месяце партий нет. Выбери другой или вставь PGN.')}</p>`; bindTabs(); return; }
     const q = { 1: 0, d: 0, 0: 0 }; for (const x of list) q[RES[x.res]]++;
     const d = new Date(cc.day.replace(/\./g, '-') + 'T12:00');
-    head = `<h1>${d.toLocaleString('ru', { day: 'numeric', month: 'long' })}</h1><div class="row"><span>${d.toLocaleString('ru', { weekday: 'long' })}, ${plural(list.length, 'партия', 'партии', 'партий')}: <b>${plural(q[1], 'победа', 'победы', 'побед')}</b>, ${plural(q.d, 'ничья', 'ничьи', 'ничьих')}, ${plural(q[0], 'поражение', 'поражения', 'поражений')}</span><span class="sp"></span>${halt}${todo.length ? `<button class="btn pri" id="ad">Разобрать весь день</button>` : ''}</div>`;
+    head = `<h1>${d.toLocaleString('ru', { day: 'numeric', month: 'long' })}</h1><div class="row"><span>${d.toLocaleString('ru', { weekday: 'long' })}, ${plural(list.length, 'партия', 'партии', 'партий')}: <b>${plural(q[1], 'победа', 'победы', 'побед')}</b>, ${plural(q.d, 'ничья', 'ничьи', 'ничьих')}, ${plural(q[0], 'поражение', 'поражения', 'поражений')}</span><span class="sp"></span>${halt}${aall}${todo.length ? `<button class="btn pri" id="ad">Разобрать весь день</button>` : ''}</div>`;
     rows = list.map((x, i) => { const g = tryParse(x); return `<div class="rwx"><button class="rw" data-x="${i}"><span class="num mut">${x.t.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</span>${scoreBox(RES[x.res])}<span class="op">${cs(x.side)}<b>${esc(x.op)}</b> <span class="mut num">${esc(x.opr)}</span></span><span class="mut">${x.src === 'li' ? 'Lichess, ' : ''}${KIND[x.kind] || ''} ${esc(tcText(x.tc))}</span>${spark(g)}${accCell(g)}</button></div>`; }).join('');
     act = () => { enqueue(todo.map(x => ccAdd(x).id)); drawList(); };
   } else {
@@ -960,7 +1010,7 @@ function drawList(top) {
       <div class="opt">${fbtn('res', 'all', 'Любой')}${fbtn('res', '1', 'Победы')}${fbtn('res', 'd', 'Ничьи')}${fbtn('res', '0', 'Пораж.')}</div>
       <div class="opt">${fbtn('src', 'all', 'Все ист.')}${fbtn('src', 'cc', 'chess.com')}${fbtn('src', 'li', 'Lichess')}${fbtn('src', 'maia', FOE)}</div></div>` : '';
     const countTxt = list.length !== allSorted.length ? `${list.length} из ${allSorted.length}` : plural(allSorted.length, 'партия', 'партии', 'партий');
-    head = `<h1>Мои разборы</h1><div class="row"><span>${countTxt}</span><span class="sp"></span>${halt}${todo.length ? `<button class="btn pri" id="ad">Разобрать остальные, ${todo.length}</button>` : ''}</div>${fltBar}`;
+    head = `<h1>Мои разборы</h1><div class="row"><span>${countTxt}</span><span class="sp"></span>${halt}${aall}${todo.length ? `<button class="btn pri" id="ad">Разобрать остальные, ${todo.length}</button>` : ''}</div>${fltBar}`;
     rows = list.map(g => `<div class="rwx"><button class="rw" data-id="${g.id}"><span class="num mut">${esc(g.date.split('.').reverse().join('.'))}</span>${scoreBox(score(g), g.result === '*' ? '–' : g.result.replace('-', ':'))}<span class="op">${g.hero ? cs(g.hero) : ''}<b>${esc(g.white)} – ${esc(g.black)}</b><small>${esc(g.an?.opening?.[1] || '')}</small></span>${spark(g)}${accCell(g)}</button><button class="del" data-del="${g.id}" aria-label="Удалить партию" title="Удалить">✕</button></div>`).join('') || (allSorted.length ? '<p class="none">По фильтру ничего не найдено.</p>' : '<p class="none">Здесь появятся партии, которые ты откроешь или вставишь.</p>');
     act = () => { enqueue(todo.map(g => g.id)); drawList(); };
   }
@@ -972,7 +1022,8 @@ function drawList(top) {
   }
   el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const [k, v] = b.dataset.f.split(':'); listFlt[k] = v; drawList(true); });
   if ($('#ad')) $('#ad').onclick = act;
-  if ($('#halt')) $('#halt').onclick = () => { queue = []; stopRunning(); for (const g of db.games) if (!g.an) g.fresh = false; save(); drawList(); };
+  if ($('#halt')) $('#halt').onclick = () => { queue = []; stopRunning(); bulkStop(); for (const g of db.games) if (!g.an) g.fresh = false; save(); drawList(); };
+  if ($('#aall')) $('#aall').onclick = bulkDlg;
   el.querySelectorAll('[data-x]').forEach(r => r.onclick = () => { try { openGame(ccAdd(list[r.dataset.x])); } catch (e) { toast('Партия не читается: ' + e.message); } });
   el.querySelectorAll('[data-id]').forEach(r => r.onclick = () => openGame(byId(r.dataset.id)));
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
@@ -1037,7 +1088,7 @@ function settings() {
   if ($('#aikey')) $('#aikey').onchange = e => { db.ai = { ...AiCoach.DEFAULT_AI, ...(db.ai || {}), key: e.target.value.trim() }; save(); };
   $('#cl').onclick = () => d.close(); $('#ab').onclick = about;
   const restore = (next, msg) => {
-    const nick = db.ccNick, lin = db.liNick; db = next; queue = [];
+    const nick = db.ccNick, lin = db.liNick; db = next; queue = []; bulk = null;
     for (const g of db.games) if (g.an) saveGame(g);
     save(); applyTheme(); maia.use(db.device); sound.on = db.sound; Voice.setOn(db.voice);
     d.close(); go(view === 'review' ? 'library' : view); toast(msg);
