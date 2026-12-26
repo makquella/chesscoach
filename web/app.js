@@ -5,7 +5,7 @@ import * as C from './core.js';
 import { cc, connect, openMonth, loadMonth, refresh, KIND, tcText, dayKey } from './chesscom.js';
 import * as Bulk from './bulk.js';
 import { li, liConnect, liRefresh } from './lichess.js';
-import { maia, LEVELS, nearest, adjustRating, BROWSER } from './maia.js';
+import { maia, LEVELS, nearest, adjustRating, skipMaia, BROWSER } from './maia.js';
 // В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
 const FOE = BROWSER ? 'Stockfish' : 'Maia';
 import { OPENINGS } from './openings.js';
@@ -204,8 +204,9 @@ async function human(g) {
   const an = g.an, mvs = C.replay(g), lv = { w: sideLevel(g, 'w'), b: sideLevel(g, 'b') }, out = [];
   for (const c of ['w', 'b']) for (let i = 0; i < mvs.length; i++) {
     if (mvs[i].color !== c) continue;
+    if (skipMaia(an.notes[i])) continue;
     if (running) return false;
-    const p = await maia.policy(lv[c], posAt(g, i));
+    const p = await maia.policy(lv[c], posAt(g, i), C.epd(mvs[i].before));
     if (!p || g.an !== an || running) return false;
     const of = u => p.find(x => x[0] === u)?.[1] ?? 0, top = an.ev[i].lines?.[0]?.pv[0];
     out[i] = { hp: of(mvs[i].lan), hb: top ? of(top) : null, ht: p.slice(0, 3) };
@@ -1384,7 +1385,7 @@ async function opOdds(c) {
   for (const [k, l] of c.lines.entries()) for (const [i, m] of lineMv(l).entries()) {
     if (m.color === c.side) continue;
     const at = lineMv(l).slice(0, i).map(x => x.lan).join(' ');
-    memo[at] ??= await maia.policy(lv, `fen ${DEFAULT_POSITION}` + (at ? ' moves ' + at : ''));
+    memo[at] ??= await maia.policy(lv, `fen ${DEFAULT_POSITION}` + (at ? ' moves ' + at : ''), C.epd(m.before));
     if (!memo[at]) return false;
     pr[k][i] = memo[at].find(x => x[0] === m.lan)?.[1] ?? 0;
   }

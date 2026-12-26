@@ -6,6 +6,9 @@ import { webPolicy } from './maia-web.js';
 
 export const LEVELS = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
 export const nearest = r => Math.min(1900, Math.max(1100, Math.round(r / 100) * 100));
+// Для дебютных и вынужденных ходов humanText() ничего не показывает — Maia можно не гонять.
+export const skipMaia = note => note?.cls === 'book' || note?.cls === 'forced';
+const MAX_CACHE = 2000;
 // Maia училась на партиях Lichess, где рейтинг обычно выше, чем на chess.com.
 export function adjustRating(elo, isChessCom) {
   const r = +elo;
@@ -32,21 +35,45 @@ function castles(p, pos) {
 class Maia {
   constructor() {
     this.q = []; this.cur = null; this.up = false; this.level = 0; this.backend = 'gpu'; this.dead = '';
+    this.cache = new Map(); this.stats = { hits: 0, misses: 0 };
     host.on('maiauci', l => this.#line(l));
     host.on('maiaexit', m => this.#fail(m || 'процесс завершился'));
+  }
+  clearCache() { this.cache.clear(); this.stats = { hits: 0, misses: 0 }; }
+  #cacheKey(level, epd) { return epd ? `${level}|${epd}` : ''; }
+  #cacheGet(key) {
+    if (!key || !this.cache.has(key)) return null;
+    const v = this.cache.get(key);
+    this.cache.delete(key); this.cache.set(key, v);
+    this.stats.hits++;
+    return v;
+  }
+  #cacheSet(key, val) {
+    if (!key || !val) return;
+    if (this.cache.has(key)) this.cache.delete(key);
+    else if (this.cache.size >= MAX_CACHE) this.cache.delete(this.cache.keys().next().value);
+    this.cache.set(key, val);
   }
   // Смена устройства: перезапуск при следующем запросе.
   use(backend) { if (backend !== this.want) { this.want = this.backend = backend; this.dead = ''; this.up = false; this.level = 0; } }
   // Возвращает [[ход, процент], …] по убыванию или null, если Maia недоступна.
-  policy(level, pos) {
+  policy(level, pos, epd) {
+    const key = this.#cacheKey(level, epd);
+    const hit = this.#cacheGet(key);
+    if (hit) return Promise.resolve(hit);
     if (this.dead) return Promise.resolve(null);
+    this.stats.misses++;
     if (BROWSER) {
       return webPolicy(level, pos).then(r => {
         if (!r) { this.dead = WEB; return null; }
+        this.#cacheSet(key, r);
         return r;
       });
     }
-    return new Promise(done => { this.q.push({ level, pos, done, p: [] }); this.#pump(); });
+    return new Promise(done => {
+      this.q.push({ level, pos, key, done: r => { if (r) this.#cacheSet(key, r); done(r); }, p: [] });
+      this.#pump();
+    });
   }
   #pump() {
     if (this.cur || !this.q.length) return;

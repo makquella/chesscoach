@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjustRating, nearest } from '../web/maia.js';
+import { adjustRating, nearest, skipMaia, maia } from '../web/maia.js';
 import { engineStrengthCommands } from '../web/engine.js';
 
 describe('maia: adjustRating', () => {
@@ -11,6 +11,32 @@ describe('maia: adjustRating', () => {
     assert.equal(adjustRating(1800, true), 1900);
     assert.equal(adjustRating(2100, true), 2100);
     assert.equal(nearest(adjustRating(1200, true)), 1500);
+  });
+});
+
+describe('maia: skipMaia and LRU cache', () => {
+  it('skips book and forced notes only', () => {
+    assert.equal(skipMaia({ cls: 'book' }), true);
+    assert.equal(skipMaia({ cls: 'forced' }), true);
+    assert.equal(skipMaia({ cls: 'good' }), false);
+    assert.equal(skipMaia({ cls: 'blunder' }), false);
+    assert.equal(skipMaia(null), false);
+  });
+
+  it('tracks hits and clears cache cleanly', async () => {
+    maia.clearCache();
+    assert.deepEqual(maia.stats, { hits: 0, misses: 0 });
+    maia.dead = 'offline';
+    const r = await maia.policy(1500, 'startpos', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -');
+    assert.equal(r, null);
+    // Cache hit returns pre-populated entry even if backend is dead
+    maia.cache.set('1500|rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -', [['e2e4', 35]]);
+    const hit = await maia.policy(1500, 'startpos', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -');
+    assert.deepEqual(hit, [['e2e4', 35]]);
+    assert.equal(maia.stats.hits, 1);
+    maia.clearCache();
+    assert.equal(maia.cache.size, 0);
+    maia.dead = '';
   });
 });
 
