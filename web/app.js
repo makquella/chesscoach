@@ -12,6 +12,7 @@ import * as T from './tactics.js';
 import { sound } from './sound.js';
 import * as Tm from './time.js';
 import * as Fusion from './fusion.js';
+import * as Insights from './insights.js';
 import * as R from './repertoire.js';
 import * as Rush from './rush.js';
 import * as Backup from './backup.js';
@@ -386,7 +387,10 @@ function anlTick() {
 function drawReport() {
   const an = cur.an, name = an.opening?.[1] || 'Партия разобрана';
   const tc = Fusion.timeVsComplexity(cur);
-  slab({ inv: true, html: `<div class="rep"><h2>${esc(name)}</h2><div class="two">${['w', 'b'].map(c => `<div><b>${an.acc[c] ?? '–'}</b><span>Точность, ${c === 'w' ? 'белые' : 'чёрные'}</span></div>`).join('')}</div>${tc?.text ? `<p class="mut" style="margin-top:8px">${esc(tc.text)}</p>` : ''}</div>` });
+  const story = Insights.gameStory(cur);
+  const storyHtml = story.length ? `<div class="story">${story.map(c => `<button data-sp="${c.ply}"><b>${esc(c.title)}</b><span>${rich(c.text)}</span></button>`).join('')}</div>` : '';
+  slab({ inv: true, html: `<div class="rep"><h2>${esc(name)}</h2><div class="two">${['w', 'b'].map(c => `<div><b>${an.acc[c] ?? '–'}</b><span>Точность, ${c === 'w' ? 'белые' : 'чёрные'}</span></div>`).join('')}</div>${tc?.text ? `<p class="mut" style="margin-top:6px">${esc(tc.text)}</p>` : ''}${storyHtml}</div>` });
+  main.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { ply = +b.dataset.sp; if (vari) { vari = null; drawMoves(); } update(); });
 }
 function update() {
   if (!$('#board')) return;
@@ -661,7 +665,7 @@ function ccParse(x) {
 const tryParse = x => { try { return ccParse(x); } catch { return null; } };
 function ccAdd(x) {
   const g = ccParse(x);
-  if (!byId(g.id)) { g.added = Date.now(); db.games.unshift(g); save(); }
+  if (!byId(g.id)) { g.ts = +x.t || g.ts || null; g.added = Date.now(); db.games.unshift(g); save(); }
   return g;
 }
 const RES = { 'Победа': '1', 'Ничья': 'd', 'Поражение': '0' };
@@ -1203,7 +1207,7 @@ function go(v) {
   main.scrollTop = 0; render(); jobLabel();
 }
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.v));
-Progress.init({ main, db: () => db, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY });
+Progress.init({ main, db: () => db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY });
 Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => Today.mark(k), jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
 Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, save, running: () => running, autoIds, FOE });
 Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, FOE });

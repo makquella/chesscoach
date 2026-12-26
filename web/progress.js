@@ -2,12 +2,23 @@
 import * as C from './core.js';
 import * as Tm from './time.js';
 import * as Fusion from './fusion.js';
+import * as Insights from './insights.js';
 
 let D = null;
 export function init(deps) { D = deps; }
 
+function radarSvg(axes) {
+  const cx = 110, cy = 100, r = 72, n = axes.length;
+  const pt = (i, k) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; return [cx + Math.cos(a) * r * k, cy + Math.sin(a) * r * k]; };
+  const poly = k => axes.map((_, i) => pt(i, k).map(v => v.toFixed(1)).join(',')).join(' ');
+  const data = axes.map((x, i) => pt(i, Math.max(0.1, x.val / 100)).map(v => v.toFixed(1)).join(',')).join(' ');
+  const lines = axes.map((_, i) => { const [x, y] = pt(i, 1); return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`; }).join('');
+  const labels = axes.map((x, i) => { const [lx, ly] = pt(i, 1.24); return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" fill="var(--ink)" font-size="10.5" font-weight="700">${x.name} ${x.val}</text>`; }).join('');
+  return `<svg class="radar" viewBox="0 0 220 200" role="img" aria-label="Радар навыков по шести осям">${[0.33, 0.66, 1].map(k => `<polygon points="${poly(k)}" fill="none" stroke="var(--line)" stroke-width="1"/>`).join('')}${lines}<polygon points="${data}" fill="var(--ink)" fill-opacity=".14" stroke="var(--ink)" stroke-width="2.2"/>${labels}</svg>`;
+}
+
 export function renderProgress() {
-  const { main, db, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY } = D;
+  const { main, db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY } = D;
   const gs = db().games.filter(g => g.an && g.hero && g.an.acc[g.hero] != null).sort((a, b) => (a.date || '9').localeCompare(b.date || '9') || a.added - b.added);
   if (!gs.length) { main.innerHTML = '<div class="blank"><h1>Сначала разбери партию</h1><p class="mut">После первой своей партии здесь появятся точность, частые ошибки и советы.</p><button class="btn pri" id="tolib">К партиям</button></div>'; main.querySelector('#tolib').onclick = () => go('library'); return; }
   const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0, acc = gs.map(g => g.an.acc[g.hero]);
@@ -36,13 +47,17 @@ export function renderProgress() {
   const $ = s => main.querySelector(s);
   const tvc = Fusion.timeVsComplexitySummary(gs);
   const tvcHtml = tvc ? `<p class="mut" style="padding:0 0 12px"><b>Сложность × время:</b> ${tvc.rushedCritical ? `спешка в ${tvc.rushedCritical} из ${tvc.criticalTotal} критических точек` : ''}${tvc.rushedCritical && tvc.overthoughtEasy ? ', ' : ''}${tvc.overthoughtEasy ? `лишние раздумья в ${tvc.overthoughtEasy} простых позициях` : ''}.</p>` : '';
+  const radar = Insights.skillRadar(gs, tac ? tac() : null);
+  const tilt = Insights.tiltStats(gs);
+  const radarHtml = `<section class="radar-sec"><div><h2>Профиль силы</h2><p class="mut" style="margin-top:6px">Сильнее всего: <b>${esc(radar.strongest.name)}</b> (${radar.strongest.val}). Главная точка роста: <b>${esc(radar.weakest.name)}</b> (${radar.weakest.val}).</p></div>${radarSvg(radar.axes)}</section>`;
+  const tiltHtml = tilt ? `<section class="tilt"><h2>Анти-тильт</h2><p class="adv">${esc(tilt.advice)}</p><div class="tmg">${tilt.afterWin ? `<div><b>${tilt.afterWin.acc}</b><h3>После победы</h3><p class="mut">${tilt.afterWin.n} парт.${tilt.afterWin.pts != null ? `, ${tilt.afterWin.pts}% очков` : ''}</p></div>` : ''}${tilt.afterLoss ? `<div><b>${tilt.afterLoss.acc}</b><h3>Сразу после поражения</h3><p class="mut">${tilt.afterLoss.n} парт.${tilt.afterLoss.pts != null ? `, ${tilt.afterLoss.pts}% очков` : ''}</p></div>` : ''}${tilt.streak2 ? `<div><b>${tilt.streak2.acc}</b><h3>После 2+ поражений</h3><p class="mut">${tilt.streak2.n} парт.${tilt.streak2.pts != null ? `, ${tilt.streak2.pts}% очков` : ''}</p></div>` : ''}</div></section>` : '';
   main.innerHTML = `<div class="pg"><section class="top"><div><span>Средняя точность, ${last.length > 1 ? 'последние ' : ''}${plural(last.length, 'партия', 'партии', 'партий')}</span><div class="huge">${avg(last).toFixed(1)}</div>${d == null ? '' : `<span>${d >= 0 ? 'Выросла' : 'Упала'} на ${Math.abs(d).toFixed(1)}: до этого было ${avg(before).toFixed(1)}</span>`}
   <dl><div><dt>Разобрано партий</dt><dd>${gs.length}</dd></div><div><dt>Зевков за партию</dt><dd>${(blun / gs.length).toFixed(1)}</dd></div><div><dt>Бриллиантов</dt><dd>${brill}</dd></div></dl></div>
   <div><h2>Точность по партиям</h2><div class="chart" id="ch">${ticks.map(v => `<div class="gl" style="top:${Y(v)}%"><span class="num">${v}</span></div>`).join('')}<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline fill="none" style="stroke:var(--ink)" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${acc.map((v, i) => X(i) + ',' + Y(v)).join(' ')}"/></svg>${acc.length <= 60 ? acc.map((v, i) => `<span class="pt" style="left:${X(i)}%;top:${Y(v)}%"></span>`).join('') : ''}<span class="hov"></span></div></div></section>
   <section><div class="hd"><h2>Над чем работать</h2><span class="sp"></span>${top.length ? '<button class="btn pri" id="tt">Тренировать мои ошибки</button>' : ''}</div>${top.map(([k, n], i) => `<div class="wk"><span class="c">${n}</span><h3>${C.THEMES[k].name}</h3><p class="mut">${i < 3 ? C.tip(k, Math.floor(Date.now() / DAY) + i) : ''}</p><div class="ln2"><i style="width:${100 * n / mx}%"></i></div></div>`).join('') || '<p>Серьёзных ошибок в разобранных партиях нет.</p>'}</section>
   ${known ? `<section class="duo"><div><b>${typ}</b><h3>${typ === 1 ? 'Типичная ошибка' : 'Типичных ошибок'}</h3><p class="mut">Так же часто ошибаются игроки твоего уровня. Исправишь их и обгонишь остальных: с них начинается тренировка.</p></div><div><b>${slips}</b><h3>${slips === 1 ? 'Случайный промах' : 'Случайных промахов'}</h3><p class="mut">На твоём уровне так почти не играют. Чаще всего это спешка, помогает проверка перед ходом.</p></div></section>` : ''}
   ${gems.length ? `<section><h2>Твои редкие находки</h2><p class="mut" style="margin-top:6px">Сильные ходы, которые мало кто нашёл бы на твоём уровне.</p><div class="gems">${gems.sort((a, b) => a.n.hp - b.n.hp).slice(0, 3).map((x, k) => `<button data-g="${k}"><span class="gm">${rich(C.fig(x.m.san))}</span><span>Нашли бы ${share(x.n.hp)}</span><span class="mut">${esc(x.g.white)} – ${esc(x.g.black)}</span></button>`).join('')}</div></section>` : ''}
-  ${Tm.section(gs)}${tvcHtml ? `<section style="padding-top:0;border-top:0">${tvcHtml}</section>` : ''}<section><div class="hd"><h2>Где теряешь больше</h2><span class="sp"></span>${worst === 0 ? '<button class="btn" id="tosch" data-to="openings">Подтянуть дебюты</button>' : worst === 2 ? '<button class="btn" id="tosch" data-to="endings">Подтянуть эндшпили</button>' : ''}</div><p class="mut" style="margin-top:6px">Сколько процентов шансов на победу в среднем уходит за один ход.</p><div class="ph">${phn.map((n, i) => `<div class="${i === worst ? 'worst' : ''}"><div class="col"><i style="height:${ph[i].length ? Math.max(3, 100 * pl[i] / pm) : 0}%"></i></div><b>${ph[i].length ? pl[i].toFixed(1) : '–'}</b>${n}</div>`).join('')}</div></section>
+  ${radarHtml}${tiltHtml}${Tm.section(gs)}${tvcHtml ? `<section style="padding-top:0;border-top:0">${tvcHtml}</section>` : ''}<section><div class="hd"><h2>Где теряешь больше</h2><span class="sp"></span>${worst === 0 ? '<button class="btn" id="tosch" data-to="openings">Подтянуть дебюты</button>' : worst === 2 ? '<button class="btn" id="tosch" data-to="endings">Подтянуть эндшпили</button>' : ''}</div><p class="mut" style="margin-top:6px">Сколько процентов шансов на победу в среднем уходит за один ход.</p><div class="ph">${phn.map((n, i) => `<div class="${i === worst ? 'worst' : ''}"><div class="col"><i style="height:${ph[i].length ? Math.max(3, 100 * pl[i] / pm) : 0}%"></i></div><b>${ph[i].length ? pl[i].toFixed(1) : '–'}</b>${n}</div>`).join('')}</div></section>
   <section style="border:0"><h2>Дебюты</h2><table><thead><tr><th>Дебют</th><th>Цвет</th><th class="r">Партий</th><th class="r">Очки</th><th class="r">Точность</th></tr></thead><tbody>${Object.values(ops).sort((a, b) => b.n - a.n).slice(0, 15).map(r => `<tr><td><b>${esc(r.o)}</b></td><td>${cs(r.h)} ${r.h === 'w' ? 'белые' : 'чёрные'}</td><td class="r num">${r.n}</td><td class="r num">${r.f ? Math.round(100 * r.s / r.f) + '%' : '–'}</td><td class="r num">${avg(r.a).toFixed(1)}</td></tr>`).join('')}</tbody></table></section></div>`;
   hover($('#ch'), acc.length - 1, i => `${gs[i].white} – ${gs[i].black}: ${acc[i]}`, i => openGame(gs[i]));
   if ($('#tt')) $('#tt').onclick = () => { go('train'); renderMist(); };

@@ -495,3 +495,15 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 .fus-row{display:flex;align-items:center;gap:10px;padding:4px 18px;font-size:13px;border-top:1px solid var(--line)}
 .fus-row.trap em{margin-left:auto;font-style:normal;font-weight:700}
 .graph .cdot{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.28;pointer-events:none}
+/* история партии, радар навыков, анти-тильт, цель недели */
+.story{display:flex;gap:6px;margin-top:auto;overflow-x:auto;padding-top:6px}
+.story button{flex:1;min-width:118px;padding:6px 8px;border:1px solid color-mix(in srgb,var(--bg) 35%,transparent);text-align:left;font-size:12px;line-height:1.25}
+.story button:hover{background:color-mix(in srgb,var(--bg) 14%,transparent)}
+.story button b{display:block;font-family:var(--disp);font-size:10.5px;margin-bottom:2px}
+.radar-sec{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:20px;align-items:center}
+.radar{width:100%;max-width:260px;justify-self:center}
+.wgoal{padding:16px 24px;border-top:2px solid var(--ink);display:flex;flex-direction:column;gap:6px}
+.wgoal h2{font-size:16px}
+.wgbar{height:6px;background:var(--t2);overflow:hidden;margin:4px 0}
+.wgbar i{display:block;height:100%;background:var(--ink)}
+@media(max-width:700px){.radar-sec{grid-template-columns:1fr}.wgoal{padding:16px}}

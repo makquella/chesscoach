@@ -63,10 +63,16 @@ export function parseGame(pgn) {
   for (const c of ch.getComments()) { const m = /\[%clk ([\d:.]+)\]/.exec(c.comment ?? ''); if (m) clk[c.fen] = m[1]; }
   const v = k => h[k] && !/^\?|^\*$/.test(h[k]) ? h[k] : '';
   const moves = mv.map(m => m.lan);
+  const uDate = v('UTCDate') || v('Date'), uTime = v('UTCTime');
+  let ts = null;
+  if (/^\d{4}\.\d{2}\.\d{2}$/.test(uDate) && /^\d{2}:\d{2}:\d{2}$/.test(uTime)) {
+    const d = Date.parse(`${uDate.replace(/\./g, '-')}T${uTime}Z`);
+    if (Number.isFinite(d)) ts = d;
+  }
   const g = {
     white: v('White') || 'Белые', black: v('Black') || 'Чёрные', we: v('WhiteElo'), be: v('BlackElo'),
-    result: /^(1-0|0-1|1\/2-1\/2)$/.test(h.Result) ? h.Result : '*', date: (v('UTCDate') || v('Date')).replace(/\.\?\?/g, ''), event: v('Event'), tc: v('TimeControl'),
-    start: mv[0].before, moves, clocks: Object.keys(clk).length ? mv.map(m => clk[m.after] || '') : null, hero: null, an: null,
+    result: /^(1-0|0-1|1\/2-1\/2)$/.test(h.Result) ? h.Result : '*', date: uDate.replace(/\.\?\?/g, ''), event: v('Event'), tc: v('TimeControl'),
+    ts, start: mv[0].before, moves, clocks: Object.keys(clk).length ? mv.map(m => clk[m.after] || '') : null, hero: null, an: null,
   };
   g.id = hash([g.white, g.black, g.date, v('UTCTime') || v('Round'), g.start, moves.join('')].join('|'));
   return g;
