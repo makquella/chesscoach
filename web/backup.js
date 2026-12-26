@@ -39,7 +39,8 @@ function betterGame(a, b) {
     if (dv > 0 || (dv === 0 && (dp > 0 || (dp === 0 && dm > 0)))) pick = b;
   }
   const other = pick === a ? b : a;
-  return { ...pick, hero: pick.hero || other.hero || null, url: pick.url || other.url, date: pick.date || other.date, added: Math.min(a.added || Infinity, b.added || Infinity) === Infinity ? undefined : Math.min(a.added || Infinity, b.added || Infinity) };
+  // Если остаётся текущая партия, меняем её на месте: на этот объект может ссылаться идущий разбор.
+  return Object.assign(pick === a ? a : { ...pick }, { hero: pick.hero || other.hero || null, url: pick.url || other.url, date: pick.date || other.date, added: Math.min(a.added || Infinity, b.added || Infinity) === Infinity ? undefined : Math.min(a.added || Infinity, b.added || Infinity) });
 }
 // Слияние резервной копии с текущими данными (например, ПК + iPhone).
 export function merge(cur, inc) {
@@ -91,7 +92,7 @@ export function merge(cur, inc) {
     out.tac = { ...base, seen: [...new Set([...(a?.seen || []), ...(b?.seen || [])])] };
   }
 
-  for (const k of ['theme', 'board', 'preset', 'device', 'auto', 'sound', 'ccNick', 'liNick']) {
+  for (const k of ['theme', 'board', 'preset', 'device', 'auto', 'sound', 'ccNick', 'liNick', 'seen', 'plan', 'play', 'level', 'pset']) {
     if ((out[k] === undefined || out[k] === null || out[k] === '') && inc[k] !== undefined && inc[k] !== null && inc[k] !== '') out[k] = inc[k];
   }
   return out;

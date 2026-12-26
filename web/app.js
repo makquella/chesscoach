@@ -557,7 +557,9 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
   if (view === 'review' && cur && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'f', 'F', 'а', 'А'].includes(e.key)) { e.preventDefault(); if (byMouse) main.focus({ preventScroll: true }); key(e.key); return; }
   if (['train', 'openings', 'endings'].includes(view)) {
-    if (e.key === 'Enter' || (e.key === ' ' && e.target.tagName !== 'BUTTON')) {
+    // Если кнопку выбрали с клавиатуры (Tab), Enter нажимает её, а не главную кнопку экрана.
+    const own = e.target.tagName === 'BUTTON' && (e.key === ' ' || !byMouse);
+    if ((e.key === 'Enter' || e.key === ' ') && !own) {
       const p = main.querySelector('.acts .pri:not(:disabled)');
       if (p) { e.preventDefault(); p.click(); }
     } else if (/^[hHрР]$/.test(e.key)) {
@@ -882,7 +884,7 @@ async function tryMove(from, to) {
 function endTrain(ok, mv) {
   const { p, m } = tr, s = db.srs[p.key] || { box: 0 }, clean = ok && !tr.tried; tr.done = true;
   const box = clean ? Math.min(5, s.box + 1) : 0;
-  db.srs[p.key] = { box, due: Date.now() + (clean ? INTERVAL[box] * DAY : 6e5) }; mark('m'); jobLabel();
+  db.srs[p.key] = { box, due: Date.now() + (clean ? INTERVAL[box] * DAY : 6e5) }; Today.mark('m'); jobLabel();
   const u = best(), sol = C.pvSans(m.before, p.g.an.ev[p.i].lines[0].pv, 6), sans = C.numbered(m.before, sol);
   if (mv) setBoard(cg, mv.after, { last: mv.lan, orient: col(tr.me), movable: false, shapes: [badgeShape(mv.to, mv.lan === u ? 'best' : 'excellent')] });
   else setBoard(cg, m.before, { orient: col(tr.me), movable: false, shapes: [arrow(u)] });
@@ -1154,7 +1156,8 @@ function endLine() {
 }
 
 // ---------- запуск ----------
-document.addEventListener('visibilitychange', () => { if (document.hidden && Play.hasClock()) Play.clockStop(); });
+// Свернул приложение — часы на паузе; вернулся — снова идут.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) Play.resume(); else if (Play.hasClock()) Play.clockStop(); });
 addEventListener('beforeunload', () => { if (Play.hasClock()) Play.clockStop(); });
 
 function render() { ({ today: Today.renderToday, library: renderLibrary, play: Play.renderPlay, openings: renderOpenings, endings: Endings.renderEndings, review: renderReview, train: renderTrain, progress: Progress.renderProgress })[view](); }

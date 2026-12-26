@@ -39,13 +39,15 @@ export function motif(fen, uci) {
   const was = new Chess(fen), ch = new Chess(fen);
   let m; try { m = ch.move(uciMove(uci)); } catch { return null; }
   const me = m.color, foe = other(me), type = m.promotion || m.piece, base = { m, san: fig(m.san) };
+  // При рокировке ходит и ладья: её удар — прямой, а не вскрытый.
+  const rookTo = /[kq]/.test(m.flags) ? (m.flags.includes('k') ? 'f' : 'd') + m.to[1] : null;
   if (ch.isCheckmate()) return { ...base, kind: 'mate', ...matePattern(ch, m) };
   const all = men(ch), foes = all.filter(p => p.color === foe), foeK = foes.find(p => p.type === 'k');
   // Двойной и вскрытый шах работают даже на битом поле — проверяем до see().
   if (ch.inCheck() && foeK) {
     const chks = ch.attackers(foeK.square, me);
     if (chks.length >= 2) return { ...base, kind: 'doubleCheck', by: chks.map(sq => ({ ...ch.get(sq), square: sq })) };
-    if (chks.length === 1 && chks[0] !== m.to) {
+    if (chks.length === 1 && chks[0] !== m.to && chks[0] !== rookTo) {
       const s = ch.get(chks[0]);
       if (s && rays(s.type).length) return { ...base, kind: 'disc', by: { ...s, square: chks[0] }, target: foeK, check: true };
     }
@@ -56,7 +58,7 @@ export function motif(fen, uci) {
   const two = hits(m.to).filter(p => target(p, type)).sort((a, b) => (b.type === 'k') - (a.type === 'k') || VAL[b.type] - VAL[a.type]);
   if (two.length > 1) return { ...base, kind: 'fork', targets: two };
   for (const s of all) {
-    if (s.color !== me || s.square === m.to || !rays(s.type).length) continue;
+    if (s.color !== me || s.square === m.to || s.square === rookTo || !rays(s.type).length) continue;
     const t = hits(s.square).find(p => target(p, s.type) && !was.attackers(p.square, me).includes(s.square));
     if (t) return { ...base, kind: 'disc', by: s, target: t };
   }

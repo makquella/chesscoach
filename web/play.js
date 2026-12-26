@@ -24,14 +24,17 @@ export const hasClock = () => !!clock;
 
 function clockRun(P, side) {
   if (clock?.P === P && clock.side === side) return;
-  clockStop(); let tick = 11;
+  clockStop(); let tick = 11, n = 0;
   clock = { P, side, t0: performance.now(), id: setInterval(() => {
     const left = clockTake(), s = Math.ceil(left / 1000);
     drawClocks(P);
     if (side === P.side && s <= 10 && s < tick && left) { tick = s; D.sound.play('low'); }
     if (!left) { P.flag = side; clockStop(); thinking = null; drawPlay(); }
+    if (++n % 50 === 0) D.save(); // остаток на часах не пропадёт, если программа закроется аварийно
   }, 100) };
 }
+// Вернулся в приложение — часы снова идут у того, чей ход.
+export function resume() { if (!clock && D.view() === 'play' && D.db().play?.tc && cg && $('#board')) drawPlay(); }
 
 function drawClocks(P) {
   for (const c of ['w', 'b']) { const el = $('#ck-' + c); if (!el) continue; el.textContent = clkText(P.clk[c]); el.classList.toggle('on', clock?.side === c); el.classList.toggle('short', P.clk[c] < 2e4); }
@@ -147,12 +150,13 @@ async function maiaMove(P) {
 }
 
 export async function weakMove(pos, level) {
-  const me = playPos().turn(), mpv = level >= 1320 ? 1 : 3;
-  const r = await D.engine.search({ pos, turn: me, movetime: 300, multipv: mpv, elo: level, live: true }).promise;
+  // Сила задаётся самим движком (UCI_Elo от 1320, ниже Skill Level), поэтому берём его итоговый ход из bestmove:
+  // лучшие линии из info считаются в полную силу. MultiPV 4 нужен Skill Level, чтобы было из чего выбирать.
+  const me = playPos().turn();
+  const r = await D.engine.search({ pos, turn: me, movetime: 300, multipv: level >= 1320 ? 1 : 4, elo: level, live: true }).promise;
   if (!r?.length) return null;
-  if (mpv === 1) return r[0].pv?.[0] ? [[r[0].pv[0], 100]] : null;
-  const best = C.winFor(r[0], me), t = 4 + (1320 - level) / 40;
-  return r.filter(l => l.pv?.[0]).map(l => [l.pv[0], 100 * Math.exp((C.winFor(l, me) - best) / t)]);
+  const u = r.best && r.best !== '(none)' ? r.best : r[0].pv?.[0];
+  return u ? [[u, 100]] : null;
 }
 
 function pace(P) {
