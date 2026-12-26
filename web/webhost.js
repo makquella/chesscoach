@@ -49,7 +49,7 @@ async function loadGames() {
 }
 async function storeGame(id, json) {
   if (!SAFE_GAME_ID.test(id)) return;
-  try { await idb('games', 'readwrite', st => st.put(json, id)); } catch (e) { reply('savefail ' + (e?.message || e)); }
+  try { await idb('games', 'readwrite', st => st.put(json, id)); reply('gamesaved ' + id); } catch (e) { reply('savefail ' + (e?.message || e)); }
 }
 async function deleteGame(id) {
   if (!SAFE_GAME_ID.test(id)) return;

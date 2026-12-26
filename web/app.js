@@ -56,11 +56,22 @@ host.on('gamean', arg => {
   const i = arg.indexOf(' ');
   if (i > 0) try { pendingAn.set(arg.slice(0, i), JSON.parse(arg.slice(i + 1))); } catch { /* пропускаем битый файл */ }
 });
+// Разбор уходит из data.json только после того, как хост подтвердил запись отдельного файла (gamesaved).
+// Пока подтверждения нет (или запись не удалась), разбор остаётся и в data.json — так он не потеряется.
+const unconfirmed = new Map(); // id → сколько записей отправлено и ещё не подтверждено
 function saveGame(g) {
   if (!g?.an || !SAFE_ID.test(g.id)) return;
+  g._anSaved = false;
+  unconfirmed.set(g.id, (unconfirmed.get(g.id) || 0) + 1);
   host.send('savegame ' + g.id + ' ' + JSON.stringify(g.an));
-  g._anSaved = true;
 }
+host.on('gamesaved', id => {
+  const n = (unconfirmed.get(id) || 1) - 1;
+  if (n > 0) { unconfirmed.set(id, n); return; }
+  unconfirmed.delete(id);
+  const g = db.games.find(x => x.id === id);
+  if (g?.an) { g._anSaved = true; save(); }
+});
 function stripMeta(d) {
   return {
     ...d,
@@ -88,7 +99,11 @@ const sendAi = (url, authB64, bodyJson) => new Promise(res => {
   host.send(`ai ${id} ${url} ${authB64} ${bodyJson}`);
 });
 let saveT;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(() => host.send('save ' + JSON.stringify(stripMeta(db))), 250); };
+const save = () => { clearTimeout(saveT); saveT = setTimeout(() => {
+  // Разбор сброшен (например, «Заново»): убираем и отдельный файл, иначе при запуске вернётся старый.
+  for (const g of db.games) if (g._anSaved && !g.an) { delete g._anSaved; if (SAFE_ID.test(g.id)) host.send('delgame ' + g.id); }
+  host.send('save ' + JSON.stringify(stripMeta(db)));
+}, 250); };
 let toastT;
 function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 4200); }
 const engine = new Engine(m => toast('Движок не запустился: ' + m));
@@ -483,7 +498,7 @@ function update() {
   const shapes = [];
   if (note) {
     const top = an.ev[ply - 1].lines?.[0]?.pv[0];
-    if (db.xai !== false) shapes.push(...Xai.visualShapes(m.before, m.lan, note, top, an.phase?.[ply - 1] ?? 1));
+    if (db.xai !== false) shapes.push(...Xai.visualShapes(m.before, m.lan, note, top, note.ph ?? 1));
     shapes.push(badgeShape(m.to, note.cls));
     if (top && top !== m.lan && !m.san.endsWith('#') && !['book', 'forced'].includes(note.cls)) shapes.unshift(arrow(top));
     const hit = C.isSerious(note.cls) && an.ev[ply].lines?.[0]?.pv[0]; // красным — чем соперник может наказать
