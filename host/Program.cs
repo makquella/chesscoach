@@ -71,6 +71,10 @@ class MainForm : Form
     readonly string dataFile = Path.Combine(Program.DataDir, "data.json");
     readonly string themeFile = Path.Combine(Program.DataDir, "theme.txt");
     readonly Dictionary<string, Process> engines = new Dictionary<string, Process>();
+    readonly object saveLock = new object();
+    string pendingJson = null;
+    bool saving = false;
+    Task saveTask = null;
     string mode = "auto"; bool dark;
 
     public MainForm()
@@ -93,6 +97,12 @@ class MainForm : Form
             try { await Init(); }
             catch (WebView2RuntimeNotFoundException) { Fatal("Не найден Microsoft Edge WebView2 Runtime. Установите его с сайта Microsoft и запустите программу снова."); }
             catch (Exception ex) { Fatal(ex.Message); }
+        };
+        FormClosing += delegate
+        {
+            Task t;
+            lock (saveLock) { t = saveTask; }
+            if (t != null) try { t.Wait(3000); } catch { }
         };
         FormClosed += delegate { StopEngine("sf"); StopEngine("maia"); };
     }
@@ -129,15 +139,19 @@ class MainForm : Form
         await Task.Run((Action)delegate
         {
             Directory.CreateDirectory(bin);
-            Unpack("WebView2Loader.dll", Path.Combine(bin, "WebView2Loader.dll"));
-            Unpack("stockfish.exe", Path.Combine(bin, "stockfish-19.exe"));
+            string mvidFile = Path.Combine(bin, ".mvid");
+            string curMvid = Assembly.GetExecutingAssembly().ManifestModule.ModuleVersionId.ToString();
+            bool sameBuild = File.Exists(mvidFile) && File.ReadAllText(mvidFile).Trim() == curMvid;
+            Unpack("WebView2Loader.dll", Path.Combine(bin, "WebView2Loader.dll"), sameBuild);
+            Unpack("stockfish.exe", Path.Combine(bin, "stockfish-19.exe"), sameBuild);
             string lc = Path.Combine(bin, "lc0");
             Directory.CreateDirectory(lc);
             foreach (string res in Assembly.GetExecutingAssembly().GetManifestResourceNames())
             {
-                if (res.StartsWith("lc0/")) Unpack(res, Path.Combine(lc, res.Substring(4)));
-                if (res.StartsWith("maia/")) UnpackRaw(res, Path.Combine(lc, res.Substring(5)));
+                if (res.StartsWith("lc0/")) Unpack(res, Path.Combine(lc, res.Substring(4)), sameBuild);
+                if (res.StartsWith("maia/")) UnpackRaw(res, Path.Combine(lc, res.Substring(5)), sameBuild);
             }
+            if (!sameBuild) File.WriteAllText(mvidFile, curMvid, new UTF8Encoding(false));
         });
         CoreWebView2Environment.SetLoaderDllFolderPath(bin);
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.DataDir, "webview"));
@@ -167,28 +181,42 @@ class MainForm : Form
             "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'");
     }
 
-    static void UnpackRaw(string res, string target)
+    static void UnpackRaw(string res, string target, bool sameBuild)
     {
         using (Stream r = Program.Res(res))
         {
-            if (File.Exists(target) && new FileInfo(target).Length == r.Length) return;
-            using (var f = File.Create(target)) r.CopyTo(f);
+            if (sameBuild && File.Exists(target) && new FileInfo(target).Length == r.Length) return;
+            string tmp = target + ".tmp";
+            using (var f = File.Create(tmp)) r.CopyTo(f);
+            ReplaceFile(tmp, target);
         }
     }
 
-    static void Unpack(string res, string target)
+    static void Unpack(string res, string target, bool sameBuild)
     {
         string tmp = target + ".tmp";
         using (Stream r = Program.Res(res))
         {
             var br = new BinaryReader(r);
             long size = br.ReadInt64();
-            if (File.Exists(target) && new FileInfo(target).Length == size) return;
+            if (sameBuild && File.Exists(target) && new FileInfo(target).Length == size) return;
             using (var gz = new GZipStream(r, CompressionMode.Decompress))
             using (var f = File.Create(tmp)) gz.CopyTo(f);
         }
-        if (File.Exists(target)) File.Delete(target);
-        File.Move(tmp, target);
+        ReplaceFile(tmp, target);
+    }
+
+    static void ReplaceFile(string tmp, string target)
+    {
+        try
+        {
+            if (File.Exists(target)) File.Delete(target);
+            File.Move(tmp, target);
+        }
+        catch (IOException ex)
+        {
+            throw new IOException("Не удалось обновить файл " + Path.GetFileName(target) + ". Закрой другие копии программы и повтори запуск.", ex);
+        }
     }
 
     void Send(string s) { if (view.CoreWebView2 != null) view.CoreWebView2.PostWebMessageAsString(s); }
@@ -208,7 +236,7 @@ class MainForm : Form
             else if (cmd == "theme") SetTheme(arg);
             else if (cmd == "cc") FetchChessCom(arg);
             else if (cmd == "li") FetchLichess(arg);
-            else if (cmd == "save") { SaveData(arg); Send("saved"); }
+            else if (cmd == "save") QueueSave(arg);
         }
         catch (Exception ex) { Send((cmd == "save" ? "savefail " : cmd.StartsWith("maia") ? "maiaexit " : "enginefail ") + ex.Message); }
     }
@@ -267,6 +295,57 @@ class MainForm : Form
         return "{}";
     }
 
+    void QueueSave(string json)
+    {
+        lock (saveLock)
+        {
+            pendingJson = json;
+            if (saving) return;
+            saving = true;
+            saveTask = Task.Run((Action)FlushSaves);
+        }
+    }
+
+    void FlushSaves()
+    {
+        while (true)
+        {
+            string json;
+            lock (saveLock)
+            {
+                if (pendingJson == null) { saving = false; return; }
+                json = pendingJson;
+                pendingJson = null;
+            }
+            try
+            {
+                SaveData(json);
+                if (!IsDisposed) PostRaw("saved");
+            }
+            catch (Exception ex)
+            {
+                LogError("save", ex.Message);
+                if (!IsDisposed) PostRaw("savefail " + ex.Message);
+            }
+        }
+    }
+
+    void PostRaw(string s)
+    {
+        try { BeginInvoke((Action)delegate { Send(s); }); } catch (InvalidOperationException) { }
+    }
+
+    void LogError(string tag, string text)
+    {
+        try
+        {
+            string logPath = Path.Combine(Program.DataDir, "last-error.log");
+            string entry = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + tag + "]" + Environment.NewLine + text + Environment.NewLine;
+            File.WriteAllText(logPath, entry, new UTF8Encoding(false));
+        }
+        catch { }
+    }
+
     void SaveData(string json)
     {
         string tmp = dataFile + ".tmp";
@@ -293,16 +372,45 @@ class MainForm : Form
         StopEngine(tag);
         var p = new Process();
         p.StartInfo = new ProcessStartInfo(exe, args)
-        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, WorkingDirectory = Path.GetDirectoryName(exe) };
+        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) };
         p.Start();
         try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
         engines[tag] = p;
+        var errLines = new Queue<string>();
+        var errLock = new object();
+        var errThread = new Thread((ThreadStart)delegate
+        {
+            string eline;
+            while ((eline = p.StandardError.ReadLine()) != null)
+            {
+                if (eline.Trim().Length == 0) continue;
+                lock (errLock)
+                {
+                    if (errLines.Count >= 15) errLines.Dequeue();
+                    errLines.Enqueue(eline);
+                }
+            }
+        });
+        errThread.IsBackground = true; errThread.Start();
         var t = new Thread((ThreadStart)delegate
         {
             string line;
             while ((line = p.StandardOutput.ReadLine()) != null)
                 if (line.IndexOf(" currmove ") < 0) Post(tag, p, prefix + line);
-            Post(tag, p, exit);
+            try { errThread.Join(200); } catch { }
+            string lastErr = "";
+            string allErr = "";
+            lock (errLock)
+            {
+                if (errLines.Count > 0)
+                {
+                    string[] arr = errLines.ToArray();
+                    lastErr = arr[arr.Length - 1];
+                    allErr = string.Join(Environment.NewLine, arr);
+                }
+            }
+            if (allErr.Length > 0) LogError(tag, allErr);
+            Post(tag, p, lastErr.Length > 0 ? exit + " " + lastErr : exit);
         });
         t.IsBackground = true; t.Start();
     }
