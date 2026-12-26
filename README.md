@@ -20,5 +20,5 @@
 - `web/endgames.js` — учебные эндшпили, исход каждой позиции сверен с таблицами Syzygy. Соперник — Stockfish.
 - `tools/book.js` — как получен `web/book.json` из `vendor/openings.tsv`.
 
-В интернет программа ходит только к api.chess.com и lichess.org за партиями по нику, только чтение.
+В интернет программа ходит к api.chess.com и lichess.org за партиями по нику, только чтение. Если в настройках включить ИИ-тренера (по умолчанию выключен), вопрос вместе с позицией и оценками движка уходит на указанный там адрес: OpenAI API или свой Ollama.
 Stockfish, Lc0, Maia, chessground и фигуры mpchess под GPL-3.0, ONNX Runtime и mimalloc под MIT, шрифты Unbounded и Golos Text под OFL: при распространении прикладывайте исходный код.

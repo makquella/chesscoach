@@ -439,6 +439,8 @@ class MainForm : Form
                             string tmp = path + ".tmp";
                             File.WriteAllText(tmp, kv.Value, new UTF8Encoding(false));
                             if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                            // Только после записи на диск приложение уберёт этот разбор из data.json.
+                            if (!IsDisposed) PostRaw("gamesaved " + kv.Key);
                         }
                     }
                 }
