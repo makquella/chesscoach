@@ -1,6 +1,6 @@
 # Сборка приложения ChessCoach для iPhone на облачном Mac.
 # На выходе ChessCoach.ipa без подписи: её подписывает и ставит на телефон Sideloadly с обычным Apple ID
-# (инструкция в docs/ios.md). В пулл-реквестах .ipa лежит в артефактах запуска,
+# (инструкция в docs/ios-install.md). В пулл-реквестах .ipa лежит в артефактах запуска,
 # после слияния в main — в релизе ios-latest.
 name: iOS
 
@@ -54,5 +54,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view ios-latest >/dev/null 2>&1 || gh release create ios-latest --title "ChessCoach для iPhone" --latest=false \
-            --notes "ChessCoach.ipa для установки через Sideloadly. Пошаговая инструкция: docs/ios.md в репозитории."
+            --notes "ChessCoach.ipa для установки через Sideloadly. Пошаговая инструкция: docs/ios-install.md в репозитории."
           gh release upload ios-latest out/ChessCoach.ipa --clobber
