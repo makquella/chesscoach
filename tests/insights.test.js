@@ -66,3 +66,17 @@ describe('insights: skillRadar and weeklyGoal', () => {
     assert.ok(goal.pct >= 0 && goal.pct <= 100);
   });
 });
+
+describe('insights: исправления', () => {
+  const mk = (t, res, acc) => ({ hero: 'w', result: res, ts: t, an: { acc: { w: acc }, notes: [], ev: [] }, start: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', moves: [] });
+  it('«после 2+ поражений» не считает партию после одного поражения', () => {
+    const gs = [];
+    for (let k = 0; k < 4; k++) { const t = 1e12 + k * 36e5; gs.push(mk(t, '0-1', 80), mk(t + 18e4, '1-0', 60)); }
+    const r = I.tiltStats(gs);
+    assert.equal(r.streak2, null);
+    assert.equal(r.afterLoss.n, 4);
+  });
+  it('без своих партий цель недели — разобрать партии', () => {
+    assert.equal(I.weeklyGoal([], null).view, 'library');
+  });
+});
