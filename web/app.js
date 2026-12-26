@@ -34,8 +34,15 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 // Значки фигур в нотации рисуем силуэтами с доски.
 const FG = { '♔': ['k', 'король'], '♕': ['q', 'ферзь'], '♖': ['r', 'ладья'], '♗': ['b', 'слон'], '♘': ['n', 'конь'] };
 const rich = s => esc(s).replace(/([♔♕♖♗♘])(\S*)/g, (_, c, t) => `<span class="nw"><i class="fg ${FG[c][0]}" role="img" aria-label="${FG[c][1]}"></i>${t}</span>`);
-// phone — умолчание веб-версии: телефону 1 с на позицию слишком долго, ошибки потом уточняются точнее (refine).
-const PRESETS = { phone: ['Телефон', 300], fast: ['Быстро', 400], normal: ['Обычно', 1000], deep: ['Глубоко', 3000] };
+// Пресеты разбора: целевая глубина и потолок времени (мс) как предохранитель.
+// phone — умолчание веб-версии: телефону глубокий проход слишком долгий, ошибки потом уточняются точнее (refine).
+const PRESETS = {
+  phone:  { name: 'Телефон', depth: 14, ms: 300 },
+  fast:   { name: 'Быстро',  depth: 16, ms: 400 },
+  normal: { name: 'Обычно',  depth: 18, ms: 1000 },
+  deep:   { name: 'Глубоко', depth: 22, ms: 3000 },
+};
+const SHALLOW_DEPTH = 12;
 const BOARDS = { graphite: 'Графит', wood: 'Дерево', green: 'Зелёная', blue: 'Синяя' };
 const DAY = 864e5, INTERVAL = [0, 1, 3, 7, 16, 35];
 const LOUD = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
@@ -193,17 +200,18 @@ async function human(g) {
   const an = g.an, mvs = C.replay(g), lv = { w: sideLevel(g, 'w'), b: sideLevel(g, 'b') }, out = [];
   for (const c of ['w', 'b']) for (let i = 0; i < mvs.length; i++) {
     if (mvs[i].color !== c) continue;
+    if (running) return false;
     const p = await maia.policy(lv[c], posAt(g, i));
-    if (!p || g.an !== an) return false;
+    if (!p || g.an !== an || running) return false;
     const of = u => p.find(x => x[0] === u)?.[1] ?? 0, top = an.ev[i].lines?.[0]?.pv[0];
     out[i] = { hp: of(mvs[i].lan), hb: top ? of(top) : null, ht: p.slice(0, 3) };
   }
   an.notes.forEach((n, i) => Object.assign(n, out[i])); an.mz = lv;
   return true;
 }
-let filling = false;
+let filling = false, refill = false, refillFirst = null;
 async function backfill(first) {
-  if (filling) return;
+  if (filling) { refill = true; if (first) refillFirst = first; return; }
   filling = true; let any = false;
   for (const g of [...(first ? [first] : []), ...db.games]) {
     if (running) break;
@@ -212,6 +220,7 @@ async function backfill(first) {
   }
   filling = false;
   if (any && view === 'progress') render();
+  if (refill && !running) { const next = refillFirst; refill = false; refillFirst = null; backfill(next); }
 }
 const share = p => p < 1 ? 'меньше 1%' : Math.round(p) + '%';
 const typical = n => n.hp >= 15, slip = n => n.hp != null && n.hp < 5;
@@ -221,38 +230,68 @@ function humanText(n, lv) {
   return `На уровне ${lv} этот ход находят <b>${share(n.hp)}</b>.`;
 }
 
+const UI_THROTTLE = 100;
+let uiRaf = 0, uiTimer = 0, uiLast = 0, uiPend = null;
+function flushAnalysisUi() {
+  uiRaf = 0;
+  const id = uiPend; uiPend = null;
+  if (!id || !running || running.id !== id) return;
+  uiLast = performance.now();
+  jobLabel();
+  if (view === 'review' && cur?.id === id) {
+    if (follow && !vari && running.at >= 0 && ply !== running.at) { ply = running.at; update(); }
+    else drawProgress();
+    drawGraph();
+    if (!vari && running.ev[ply] && live !== running.ev[ply]) { live = running.ev[ply]; drawEval(); }
+  }
+}
+function scheduleAnalysisUi(id) {
+  uiPend = id;
+  if (uiRaf || uiTimer) return;
+  const wait = UI_THROTTLE - (performance.now() - uiLast);
+  if (wait <= 0) uiRaf = requestAnimationFrame(flushAnalysisUi);
+  else uiTimer = setTimeout(() => { uiTimer = 0; uiRaf = requestAnimationFrame(flushAnalysisUi); }, wait);
+}
+function clearAnalysisUi() {
+  uiPend = null;
+  if (uiTimer) { clearTimeout(uiTimer); uiTimer = 0; }
+}
 // ---------- анализ ----------
 function enqueue(ids, front) { queue = front ? [...ids, ...queue] : [...queue, ...ids.filter(i => !queue.includes(i))]; runQueue(); }
 async function runQueue() {
   if (running) return;
+  let lastDone = null;
   while (queue.length) {
     const g = byId(queue.shift());
     if (!g) continue;
+    const pr = PRESETS[db.preset] || PRESETS.normal;
     running = { id: g.id, i: 0, n: g.moves.length + 1, ev: [], at: -1, t0: Date.now(), tip: Math.floor(Math.random() * 1e3) };
+    uiLast = 0;
     jobLabel(); if (view === 'library') drawList();
     try {
       let ev = await analyse(g, db.preset);
-      if (ev && PRESETS[db.preset][1] < 1000 && !await refine(g, ev)) ev = null;
+      if (ev && pr.depth < PRESETS.normal.depth && !await refine(g, ev)) ev = null;
       if (ev && byId(g.id)) {
         const an = C.finish(g, ev, book), mvs = C.replay(g);
         for (const [i, n] of an.notes.entries()) if (n.sac) {
           if (running.stop) { ev = null; break; }
-          const job = engine.search({ pos: `fen ${mvs[i].after} moves ${n.sac.uci}`, turn: mvs[i].color, movetime: PRESETS[db.preset][1], multipv: 1 });
+          const job = engine.search({ pos: `fen ${mvs[i].after} moves ${n.sac.uci}`, turn: mvs[i].color, depth: pr.depth, movetime: pr.ms, multipv: 1 });
           running.job = job;
           const r = await job.promise;
           running.job = null;
           if (running.stop) { ev = null; break; }
           if (r?.length) C.explainSac(n, mvs[i].after, r[0]);
         }
-        if (ev && !running.stop) { g.an = { ...an, preset: db.preset }; await human(g); saveGame(g); save(); }
+        if (ev && !running.stop) { g.an = { ...an, preset: db.preset }; lastDone = g; saveGame(g); save(); }
       }
     } catch (e) { console.error(e); toast('Ошибка анализа: ' + e.message); }
+    clearAnalysisUi();
     running = null; jobLabel();
     if (view === 'library') { drawCC(); drawList(); } else if (view === 'progress' || view === 'today' || (view === 'review' && cur?.id === g.id)) render();
   }
-  backfill();
+  backfill(cur && !cur.free ? cur : lastDone);
 }
-// Быстрый разбор (меньше 1 с на позицию) пересчитывает точнее только позиции вокруг ошибок, зевков и упущенных шансов.
+// Быстрый разбор пересчитывает точнее только позиции вокруг ошибок, зевков и упущенных шансов.
 async function refine(g, ev) {
   const mvs = C.replay(g), ids = new Set();
   C.finish(g, ev, book).notes.forEach((q, i) => { if (['mistake', 'blunder', 'miss'].includes(q.cls)) ids.add(i).add(i + 1); });
@@ -261,19 +300,21 @@ async function refine(g, ev) {
   for (const i of todo) {
     if (running.stop) return false;
     running.at = i;
-    const job = engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], movetime: 1000 });
+    scheduleAnalysisUi(g.id);
+    const job = engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms });
     running.job = job;
     const res = await job.promise;
     running.job = null;
     if (running.stop) return false;
     if (res?.length) { const b = res[0]; ev[i] = { ...(b.mate != null ? { mate: b.mate } : { cp: b.cp }), lines: res, only: ev[i].only }; }
     running.fixed++;
-    if (view === 'review' && cur?.id === g.id) { drawProgress(); drawGraph(); if (ply === i && !vari) { live = ev[i]; drawEval(); } }
+    scheduleAnalysisUi(g.id);
   }
   return true;
 }
 // Идём с конца партии: найденное в поздних позициях остаётся в хеше движка и помогает оценить ранние.
 async function analyse(g, preset) {
+  const pr = PRESETS[preset] || PRESETS.normal;
   const mvs = C.replay(g), ev = running.ev, n = mvs.length, ch = new Chess(g.start);
   let bookEnd = 0;
   while (bookEnd < n && book[C.epd(mvs[bookEnd].after)] !== undefined) bookEnd++;
@@ -290,25 +331,27 @@ async function analyse(g, preset) {
         const pv = [mvs[i].lan, ...(next.lines?.[0]?.pv || [])];
         ev[i] = { cp: next.cp, lines: [{ cp: next.cp, depth: next.lines?.[0]?.depth || 1, pv }], only: true };
       } else {
-        if (view === 'review' && cur?.id === g.id && follow && !vari && ply !== i) { ply = i; update(); }
+        scheduleAnalysisUi(g.id);
         const inBook = i < bookEnd - 1;
-        const mt = only ? Math.min(150, PRESETS[preset][1]) : inBook ? Math.min(120, PRESETS[preset][1]) : PRESETS[preset][1];
-        const mpv = (only || inBook) ? 1 : 3;
+        const shallow = only || inBook;
+        const depth = shallow ? Math.min(SHALLOW_DEPTH, pr.depth) : pr.depth;
+        const mt = only ? Math.min(150, pr.ms) : inBook ? Math.min(120, pr.ms) : pr.ms;
+        const mpv = shallow ? 1 : 3;
         const job = engine.search({
-          pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: ch.turn(), movetime: mt, multipv: mpv, newGame: running.i === 0,
+          pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: ch.turn(), depth, movetime: mt, multipv: mpv, newGame: running.i === 0,
         });
         running.job = job;
         const res = await job.promise;
         running.job = null;
         if (running.stop) return null;
         if (!res?.length) throw new Error('движок не вернул оценку');
-        const { pv, depth, ...score } = res[0];
+        const { pv, depth: _depth, ...score } = res[0];
         ev[i] = { ...score, lines: res, only };
       }
     }
     ch.undo();
-    running.i = n - i + 1; jobLabel();
-    if (view === 'review' && cur?.id === g.id) { drawProgress(); drawGraph(); if (ply === i && !vari) { live = ev[i]; drawEval(); } }
+    running.i = n - i + 1;
+    scheduleAnalysisUi(g.id);
   }
   return ev;
 }
@@ -455,7 +498,7 @@ function drawProgress() {
   const r = running?.id === cur.id ? running : null; anlTick();
   if (!r) return slab({ big: 'В очереди', label: 'Начну, как только закончу предыдущую', text: '<p class="mut">Ходы уже можно листать.</p>' });
   // Экран разбора: процент, позиция, которую сейчас считает движок, её оценка, резкие повороты и сменяющиеся советы.
-  const fix = r.fix != null, quick = PRESETS[db.preset][1] < 1000, n = cur.moves.length, ev = r.ev, mvs = C.replay(cur);
+  const fix = r.fix != null, quick = (PRESETS[db.preset] || PRESETS.normal).depth < PRESETS.normal.depth, n = cur.moves.length, ev = r.ev, mvs = C.replay(cur);
   const pc = Math.min(100, Math.round(quick ? 90 * r.i / r.n + (fix ? 10 * r.fixed / Math.max(1, r.fix) : 0) : 100 * r.i / r.n));
   const at = ev[r.at] || r.at >= n ? r.at : r.at + 1, m = mvs[at - 1];
   let turns = 0; for (let j = 0; j < n; j++) if (ev[j] && ev[j + 1] && Math.abs(C.win(ev[j + 1]) - C.win(ev[j])) >= 20) turns++;
@@ -894,7 +937,7 @@ function settings() {
   const opt = (k, v, t, extra = '') => `<button data-${k}="${v}" class="${(k === 'vo' ? !!db.voice : db[{ th: 'theme', bd: 'board', pr: 'preset', dv: 'device', au: 'auto', sn: 'sound', vo: 'voice' }[k]]) === v ? 'on' : ''}" ${extra}>${t}</button>`;
   const d = dialog(`<h2>Настройки</h2><div class="set"><div><h3>Тема</h3><div class="opt">${opt('th', 'white', 'Белые')}${opt('th', 'black', 'Чёрные')}${opt('th', 'auto', BROWSER ? 'Как в системе' : 'Как в Windows')}</div></div>
   <div><h3>Доска</h3><div class="opt bd">${Object.entries(BOARDS).map(([k, n]) => opt('bd', k, '', `data-board="${k}" aria-label="${n}" title="${n}"`)).join('')}</div></div>
-  <div><h3>Глубина разбора, секунд на ход</h3><div class="opt">${Object.entries(PRESETS).filter(([k]) => k !== 'phone' || BROWSER || db.preset === k).map(([k, [n, ms]]) => opt('pr', k, `${n}, ${String(ms / 1000).replace('.', ',')}`)).join('')}</div></div>
+  <div><h3>Глубина разбора</h3><div class="opt">${Object.entries(PRESETS).filter(([k]) => k !== 'phone' || BROWSER || db.preset === k).map(([k, p]) => opt('pr', k, `${p.name}, гл. ${p.depth}`)).join('')}</div></div>
   ${BROWSER ? '' : `<div><h3>Maia считает на</h3><div class="opt">${opt('dv', 'gpu', 'Видеокарте')}${opt('dv', 'cpu', 'Процессоре')}</div></div>
   <div><h3>С какими игроками тебя сравнивать</h3><select id="lvl"><option value="auto">По рейтингу из партии</option>${LEVELS.map(l => `<option ${db.level == l ? 'selected' : ''}>${l}</option>`).join('')}</select><p class="mut" style="margin-top:6px">Maia училась на партиях Lichess, там рейтинг обычно выше, чем на chess.com. Если сравнение не похоже на правду, выбери уровень сам.</p></div>`}
   <div><h3>Новые партии с chess.com${db.liNick ? ' и Lichess' : ''}</h3><div class="opt">${opt('au', true, 'Разбирать сразу')}${opt('au', false, 'Только вручную')}</div></div>
