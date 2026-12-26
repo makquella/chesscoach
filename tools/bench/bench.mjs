@@ -314,8 +314,8 @@ while ($queue.Count -gt 0) {
   }
 }
 $totalRam = ($tree | Measure-Object -Property WorkingSetSize -Sum).Sum
-$sfCount = ($tree | Where-Object { $_.Name -like 'stockfish*' }).Count
-$lc0Count = ($tree | Where-Object { $_.Name -like 'lc0*' }).Count
+$sfCount = @($tree | Where-Object { $_.Name -like 'stockfish*' }).Count
+$lc0Count = @($tree | Where-Object { $_.Name -like 'lc0*' }).Count
 $wvRam = ($tree | Where-Object { $_.Name -like 'msedgewebview2*' } | Measure-Object -Property WorkingSetSize -Sum).Sum
 $hostRam = ($tree | Where-Object { [int]$_.ProcessId -eq [int]$proc.Id } | Measure-Object -Property WorkingSetSize -Sum).Sum
 

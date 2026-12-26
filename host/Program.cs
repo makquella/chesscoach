@@ -8,6 +8,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -63,8 +64,83 @@ static class Program
 
 class MainForm : Form
 {
-    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+
+    // Win32 Job Object с KILL_ON_JOB_CLOSE: при любом падении или снятии ChessCoach.exe ОС сама завершает все движки.
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string lpName);
+    [DllImport("kernel32.dll")]
+    static extern bool SetInformationJobObject(IntPtr hJob, int infoType, IntPtr lpJobObjectInfo, uint cbJobObjectInfoLength);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool CloseHandle(IntPtr hObject);
+
+    const int JobObjectExtendedLimitInformation = 9;
+    const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    static IntPtr MakeKillOnCloseJob()
+    {
+        IntPtr job = CreateJobObject(IntPtr.Zero, null);
+        if (job == IntPtr.Zero) return IntPtr.Zero;
+        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        int len = Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
+        IntPtr ptr = Marshal.AllocHGlobal(len);
+        try
+        {
+            Marshal.StructureToPtr(info, ptr, false);
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ptr, (uint)len))
+            {
+                CloseHandle(job);
+                return IntPtr.Zero;
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(ptr);
+        }
+        return job;
+    }
+
+    static readonly Regex MultiPvRegex = new Regex("\\bmultipv (\\d+)\\b", RegexOptions.Compiled);
     const string Origin = "https://chesscoach.invalid/";
     readonly WebView2 view = new WebView2();
     readonly string bin = Path.Combine(Program.DataDir, "bin");
@@ -72,8 +148,12 @@ class MainForm : Form
     readonly string gamesDir = Path.Combine(Program.DataDir, "games");
     readonly string themeFile = Path.Combine(Program.DataDir, "theme.txt");
     readonly Dictionary<string, Process> engines = new Dictionary<string, Process>();
+    readonly Dictionary<string, List<string>> pendingStdin = new Dictionary<string, List<string>>();
+    readonly Dictionary<string, int> startSeq = new Dictionary<string, int>();
     readonly object saveLock = new object();
     readonly Dictionary<string, string> pendingGames = new Dictionary<string, string>();
+    IntPtr jobHandle = IntPtr.Zero;
+    Task unpackTask = null;
     string pendingJson = null;
     bool saving = false;
     Task saveTask = null;
@@ -106,7 +186,12 @@ class MainForm : Form
             lock (saveLock) { t = saveTask; }
             if (t != null) try { t.Wait(3000); } catch { }
         };
-        FormClosed += delegate { StopAllEngines(); };
+        jobHandle = MakeKillOnCloseJob();
+        FormClosed += delegate
+        {
+            StopAllEngines();
+            if (jobHandle != IntPtr.Zero) { try { CloseHandle(jobHandle); } catch { } jobHandle = IntPtr.Zero; }
+        };
     }
 
     static bool SystemDark()
@@ -138,23 +223,14 @@ class MainForm : Form
 
     async Task Init()
     {
-        await Task.Run((Action)delegate
-        {
-            Directory.CreateDirectory(bin);
-            string mvidFile = Path.Combine(bin, ".mvid");
-            string curMvid = Assembly.GetExecutingAssembly().ManifestModule.ModuleVersionId.ToString();
-            bool sameBuild = File.Exists(mvidFile) && File.ReadAllText(mvidFile).Trim() == curMvid;
-            Unpack("WebView2Loader.dll", Path.Combine(bin, "WebView2Loader.dll"), sameBuild);
-            Unpack("stockfish.exe", Path.Combine(bin, "stockfish-19.exe"), sameBuild);
-            string lc = Path.Combine(bin, "lc0");
-            Directory.CreateDirectory(lc);
-            foreach (string res in Assembly.GetExecutingAssembly().GetManifestResourceNames())
-            {
-                if (res.StartsWith("lc0/")) Unpack(res, Path.Combine(lc, res.Substring(4)), sameBuild);
-                if (res.StartsWith("maia/")) UnpackRaw(res, Path.Combine(lc, res.Substring(5)), sameBuild);
-            }
-            if (!sameBuild) File.WriteAllText(mvidFile, curMvid, new UTF8Encoding(false));
-        });
+        // До показа WebView2 распаковываем только маленький WebView2Loader.dll; движки и сети идут в фоне.
+        Directory.CreateDirectory(bin);
+        string mvidFile = Path.Combine(bin, ".mvid");
+        string curMvid = Assembly.GetExecutingAssembly().ManifestModule.ModuleVersionId.ToString();
+        bool sameBuild = File.Exists(mvidFile) && File.ReadAllText(mvidFile).Trim() == curMvid;
+        await Task.Run((Action)delegate { Unpack("WebView2Loader.dll", Path.Combine(bin, "WebView2Loader.dll"), sameBuild); });
+        unpackTask = Task.Run((Action)delegate { UnpackHeavyResources(mvidFile, curMvid, sameBuild); });
+
         CoreWebView2Environment.SetLoaderDllFolderPath(bin);
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.DataDir, "webview"));
         await view.EnsureCoreWebView2Async(env);
@@ -169,6 +245,19 @@ class MainForm : Form
         core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; };
         core.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs e) { OnMessage(e.TryGetWebMessageAsString()); };
         core.Navigate(Origin + "index.html?" + (dark ? "black" : "white"));
+    }
+
+    void UnpackHeavyResources(string mvidFile, string curMvid, bool sameBuild)
+    {
+        Unpack("stockfish.exe", Path.Combine(bin, "stockfish-19.exe"), sameBuild);
+        string lc = Path.Combine(bin, "lc0");
+        Directory.CreateDirectory(lc);
+        foreach (string res in Assembly.GetExecutingAssembly().GetManifestResourceNames())
+        {
+            if (res.StartsWith("lc0/")) Unpack(res, Path.Combine(lc, res.Substring(4)), sameBuild);
+            if (res.StartsWith("maia/")) UnpackRaw(res, Path.Combine(lc, res.Substring(5)), sameBuild);
+        }
+        if (!sameBuild) File.WriteAllText(mvidFile, curMvid, new UTF8Encoding(false));
     }
 
     static CoreWebView2WebResourceResponse Serve(CoreWebView2Environment env, string uri)
@@ -233,13 +322,13 @@ class MainForm : Form
             {
                 int pool = Math.Min(8, Math.Max(1, Environment.ProcessorCount - 2));
                 Send("env " + Environment.ProcessorCount + " " + pool);
-                SendGameAnalyses();
-                Send("data " + LoadData());
+                Task.Run((Action)LoadAndSendInitialData);
             }
-            else if (cmd == "engine") StartEngine("sf", Path.Combine(bin, "stockfish-19.exe"), "", "uci ", "exit", true);
+            else if (cmd == "engine") StartEngineDeferred("sf", Path.Combine(bin, "stockfish-19.exe"), "", "uci ", "exit", true, false);
             else if (cmd == "uci") Write("sf", arg);
             else if (cmd == "enginew") StartPoolWorker(arg);
             else if (cmd == "uciw") WritePoolWorker(arg);
+            else if (cmd == "stopw") StopPoolWorker(arg);
             else if (cmd == "maia") StartMaia(arg);
             else if (cmd == "maianet") Write("maia", "setoption name WeightsFile value " + Net(arg));
             else if (cmd == "maiauci") Write("maia", arg);
@@ -356,20 +445,40 @@ class MainForm : Form
     static readonly Regex safeGameId = new Regex("^[A-Za-z0-9_-]{1,100}\\z");
     static bool LooksComplete(string s) { s = s.Trim(); return s.StartsWith("{") && s.EndsWith("}"); }
 
-    void SendGameAnalyses()
+    void LoadAndSendInitialData()
     {
-        if (!Directory.Exists(gamesDir)) return;
-        foreach (string f in Directory.GetFiles(gamesDir, "*.json"))
+        var gameMsgs = new List<string>();
+        if (Directory.Exists(gamesDir))
         {
-            string id = Path.GetFileNameWithoutExtension(f);
-            if (!safeGameId.IsMatch(id)) continue;
-            try
+            foreach (string f in Directory.GetFiles(gamesDir, "*.json"))
             {
-                string s = File.ReadAllText(f, Encoding.UTF8);
-                if (LooksComplete(s)) Send("gamean " + id + " " + s);
+                string id = Path.GetFileNameWithoutExtension(f);
+                if (!safeGameId.IsMatch(id)) continue;
+                try
+                {
+                    string s = File.ReadAllText(f, Encoding.UTF8);
+                    if (LooksComplete(s)) gameMsgs.Add("gamean " + id + " " + s);
+                }
+                catch { }
             }
-            catch { }
         }
+        string data = "data " + LoadData();
+        PostRawBatch(gameMsgs, data);
+    }
+
+    void PostRawBatch(List<string> gameMsgs, string finalMsg)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke((Action)delegate
+            {
+                if (IsDisposed) return;
+                foreach (string m in gameMsgs) Send(m);
+                Send(finalMsg);
+            });
+        }
+        catch (InvalidOperationException) { }
     }
 
     string LoadData()
@@ -475,7 +584,9 @@ class MainForm : Form
 
     void PostRaw(string s)
     {
-        try { BeginInvoke((Action)delegate { Send(s); }); } catch (InvalidOperationException) { }
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke((Action)delegate { if (!IsDisposed) Send(s); }); }
+        catch (InvalidOperationException) { }
     }
 
     void LogError(string tag, string text)
@@ -506,8 +617,8 @@ class MainForm : Form
     void StartMaia(string arg)
     {
         string[] p = arg.Split(' ');
-        StartEngine("maia", Path.Combine(bin, "lc0", "lc0.exe"),
-            "--backend=" + (p[0] == "gpu" ? "onnx-dml" : "onnx-cpu") + " --verbose-move-stats --policy-softmax-temp=1.0 --weights=\"" + Net(p[1]) + "\"", "maiauci ", "maiaexit", false);
+        StartEngineDeferred("maia", Path.Combine(bin, "lc0", "lc0.exe"),
+            "--backend=" + (p[0] == "gpu" ? "onnx-dml" : "onnx-cpu") + " --verbose-move-stats --policy-softmax-temp=1.0 --weights=\"" + Net(p[1]) + "\"", "maiauci ", "maiaexit", false, false);
     }
 
     static bool ValidWorkerId(string id)
@@ -520,7 +631,14 @@ class MainForm : Form
     {
         string id = arg.Trim();
         if (!ValidWorkerId(id)) throw new ArgumentException("неверный номер процесса движка");
-        StartEngine("sf" + id, Path.Combine(bin, "stockfish-19.exe"), "", "uciw " + id + " ", "exitw " + id, true);
+        StartEngineDeferred("sf" + id, Path.Combine(bin, "stockfish-19.exe"), "", "uciw " + id + " ", "exitw " + id, true, true);
+    }
+
+    void StopPoolWorker(string arg)
+    {
+        string id = arg.Trim();
+        if (!ValidWorkerId(id)) return;
+        StopEngine("sf" + id);
     }
 
     void WritePoolWorker(string arg)
@@ -532,6 +650,55 @@ class MainForm : Form
         Write("sf" + id, line);
     }
 
+    void StartEngineDeferred(string tag, string exe, string args, string prefix, string exit, bool filterUci, bool bufferPoolInfo)
+    {
+        if (unpackTask == null || unpackTask.IsCompleted)
+        {
+            if (unpackTask != null && unpackTask.IsFaulted)
+                throw unpackTask.Exception.InnerException ?? unpackTask.Exception;
+            StartEngine(tag, exe, args, prefix, exit, filterUci, bufferPoolInfo);
+            return;
+        }
+        StopEngine(tag);
+        int seq;
+        startSeq.TryGetValue(tag, out seq);
+        seq++;
+        startSeq[tag] = seq;
+        pendingStdin[tag] = new List<string>();
+        unpackTask.ContinueWith(delegate(Task ut)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    if (IsDisposed) return;
+                    int curSeq;
+                    startSeq.TryGetValue(tag, out curSeq);
+                    if (curSeq != seq) return;
+                    List<string> queued;
+                    pendingStdin.TryGetValue(tag, out queued);
+                    pendingStdin.Remove(tag);
+                    if (ut.IsFaulted)
+                    {
+                        Exception ex = ut.Exception.InnerException ?? ut.Exception;
+                        Send(exit + " " + ex.Message);
+                        return;
+                    }
+                    try
+                    {
+                        StartEngine(tag, exe, args, prefix, exit, filterUci, bufferPoolInfo);
+                        if (queued != null)
+                            foreach (string cmdLine in queued)
+                                Write(tag, cmdLine);
+                    }
+                    catch (Exception ex) { Send(exit + " " + ex.Message); }
+                });
+            }
+            catch (InvalidOperationException) { }
+        });
+    }
+
     static bool ShouldForwardUci(string line)
     {
         if (!line.StartsWith("info ", StringComparison.Ordinal)) return true;
@@ -541,13 +708,22 @@ class MainForm : Form
         return true;
     }
 
-    void StartEngine(string tag, string exe, string args, string prefix, string exit, bool filterUci)
+    static int ParseMultiPv(string line)
+    {
+        Match m = MultiPvRegex.Match(line);
+        int idx;
+        if (m.Success && int.TryParse(m.Groups[1].Value, out idx)) return idx;
+        return 1;
+    }
+
+    void StartEngine(string tag, string exe, string args, string prefix, string exit, bool filterUci, bool bufferPoolInfo)
     {
         StopEngine(tag);
         var p = new Process();
         p.StartInfo = new ProcessStartInfo(exe, args)
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) };
         p.Start();
+        if (jobHandle != IntPtr.Zero) try { AssignProcessToJobObject(jobHandle, p.Handle); } catch { }
         try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
         engines[tag] = p;
         var errLines = new Queue<string>();
@@ -569,8 +745,35 @@ class MainForm : Form
         var t = new Thread((ThreadStart)delegate
         {
             string line;
+            Dictionary<int, string> latestInfo = bufferPoolInfo ? new Dictionary<int, string>() : null;
             while ((line = p.StandardOutput.ReadLine()) != null)
-                if (filterUci ? ShouldForwardUci(line) : line.IndexOf(" currmove ", StringComparison.Ordinal) < 0) Post(tag, p, prefix + line);
+            {
+                bool pass = filterUci ? ShouldForwardUci(line) : line.IndexOf(" currmove ", StringComparison.Ordinal) < 0;
+                if (!pass) continue;
+                if (bufferPoolInfo)
+                {
+                    if (line.StartsWith("info ", StringComparison.Ordinal))
+                    {
+                        latestInfo[ParseMultiPv(line)] = prefix + line;
+                        continue;
+                    }
+                    if (line.StartsWith("bestmove", StringComparison.Ordinal))
+                    {
+                        var batch = new List<string>(latestInfo.Count + 1);
+                        if (latestInfo.Count > 0)
+                        {
+                            var keys = new List<int>(latestInfo.Keys);
+                            keys.Sort();
+                            foreach (int k in keys) batch.Add(latestInfo[k]);
+                            latestInfo.Clear();
+                        }
+                        batch.Add(prefix + line);
+                        PostBatch(tag, p, batch);
+                        continue;
+                    }
+                }
+                Post(tag, p, prefix + line);
+            }
             try { errThread.Join(200); } catch { }
             string lastErr = "";
             string allErr = "";
@@ -591,6 +794,8 @@ class MainForm : Form
 
     void Write(string tag, string line)
     {
+        List<string> queued;
+        if (pendingStdin.TryGetValue(tag, out queued)) { queued.Add(line); return; }
         Process p;
         if (!engines.TryGetValue(tag, out p) || p.HasExited) return;
         p.StandardInput.WriteLine(line); p.StandardInput.Flush();
@@ -598,11 +803,32 @@ class MainForm : Form
 
     void Post(string tag, Process from, string s)
     {
-        try { BeginInvoke((Action)delegate { Process p; if (engines.TryGetValue(tag, out p) && p == from) Send(s); }); } catch (InvalidOperationException) { }
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke((Action)delegate { Process p; if (!IsDisposed && engines.TryGetValue(tag, out p) && p == from) Send(s); }); }
+        catch (InvalidOperationException) { }
+    }
+
+    void PostBatch(string tag, Process from, List<string> lines)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke((Action)delegate
+            {
+                Process p;
+                if (!IsDisposed && engines.TryGetValue(tag, out p) && p == from)
+                    foreach (string s in lines) Send(s);
+            });
+        }
+        catch (InvalidOperationException) { }
     }
 
     void StopEngine(string tag)
     {
+        int seq;
+        startSeq.TryGetValue(tag, out seq);
+        startSeq[tag] = seq + 1;
+        pendingStdin.Remove(tag);
         Process p;
         if (!engines.TryGetValue(tag, out p)) return;
         engines.Remove(tag);
@@ -611,6 +837,7 @@ class MainForm : Form
 
     void StopAllEngines()
     {
+        pendingStdin.Clear();
         var list = new List<Process>(engines.Values);
         engines.Clear();
         foreach (Process p in list)

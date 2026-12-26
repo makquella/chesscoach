@@ -27,6 +27,7 @@ export function engineStrengthCommands(elo) {
 export class Engine {
   constructor(onError) {
     this.q = []; this.bq = []; this.main = null; this.workers = []; this.gameGen = 0; this.onError = onError;
+    this.idleMs = 150000; this.idleTimer = null;
     host.on('uci', l => this.#line(this.main, l));
     host.on('exit', () => this.#died(this.main, 'процесс движка завершился'));
     host.on('enginefail', m => this.#died(this.main, m));
@@ -39,31 +40,50 @@ export class Engine {
   get pool() { return this.workers.filter(w => !w.off).length || 1; }
   start(cores, pool = 1) {
     this.cores = cores;
+    if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     const n = pool > 1 ? Math.min(8, Math.floor(pool)) : 0;
-    const mk = (id, main) => ({ id, main, ready: false, cur: null, mpv: 0, elo: 0, gameGen: -1, fails: 0, off: false });
+    const mk = (id, main) => ({ id, main, spawned: main, ready: false, cur: null, mpv: 0, elo: 0, gameGen: -1, fails: 0, off: false });
     this.main = mk(-1, true);
     this.workers = Array.from({ length: n }, (_, id) => mk(id, false));
-    for (const w of [this.main, ...this.workers]) this.#spawn(w);
+    // Основной движок запускается сразу; пул — лениво, только при старте разбора (экономит ~2 ГБ RAM в простое).
+    this.#spawn(this.main);
   }
   #spawn(w) {
+    w.spawned = true;
     if (w.main) { host.send('engine'); host.send('uci uci'); } else { host.send('enginew ' + w.id); host.send('uciw ' + w.id + ' uci'); }
+  }
+  #clearIdle() { if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; } }
+  #scheduleIdle() {
+    if (this.idleTimer || this.bq.length || !this.workers.some(w => w.spawned && !w.off)) return;
+    if (this.workers.some(w => w.cur)) return;
+    this.idleTimer = setTimeout(() => { this.idleTimer = null; this.sleepPool(); }, this.idleMs);
+  }
+  // Усыпляет процессы пула после простоя; при следующем разборе они снова поднимутся сами.
+  sleepPool() {
+    this.#clearIdle();
+    if (this.bq.length || this.workers.some(w => w.cur)) return;
+    for (const w of this.workers) {
+      if (!w.spawned) continue;
+      host.send('stopw ' + w.id);
+      w.spawned = false; w.ready = false; w.mpv = 0; w.elo = 0; w.gameGen = -1; w.fails = 0;
+    }
   }
   #send(w, cmd) { host.send(w.main ? 'uci ' + cmd : `uciw ${w.id} ${cmd}`); }
   newGame() { this.gameGen++; }
   #died(w, msg) {
-    if (!w) return;
+    if (!w || (!w.main && !w.spawned)) return;
     w.ready = false; w.mpv = 0; w.elo = 0; w.gameGen = -1;
     if (w.cur) { const j = w.cur; w.cur = null; if (!j.dead) this.#queue(j).unshift(j); }
     if (++w.fails > 3) {
       if (w.main) { this.onError(msg); return; }
       // Процесс пула не поднимается: разбор продолжит основной движок.
-      w.off = true;
+      w.off = true; w.spawned = false;
       if (this.workers.every(x => x.off)) { this.q.push(...this.bq); this.bq = []; }
       this.#pump();
       return;
     }
     this.#pump();
-    setTimeout(() => { if (this.main === w || this.workers[w.id] === w) this.#spawn(w); }, 300);
+    setTimeout(() => { if ((this.main === w || this.workers[w.id] === w) && w.spawned) this.#spawn(w); }, 300);
   }
   #queue(j) { return j.batch && this.workers.some(w => !w.off) ? this.bq : this.q; }
   // pos — хвост команды position. Живой анализ (live) идёт вперёд очереди и вытесняет предыдущий живой.
@@ -74,6 +94,7 @@ export class Engine {
     const job = { pos, turn, movetime, depth, nodes, multipv, elo, live, batch, lane, fresh, onInfo, lines: [] };
     const promise = new Promise(r => { job.done = r; });
     const q = this.#queue(job);
+    if (batch && q === this.bq) this.#clearIdle();
     if (live) { this.cancelLive(); q.unshift(job); } else q.push(job);
     this.#pump();
     return { promise, cancel: () => this.#cancel(job) };
@@ -92,6 +113,10 @@ export class Engine {
   }
   #pump() {
     const alive = this.workers.filter(w => !w.off);
+    if (this.bq.length && alive.length) {
+      this.#clearIdle();
+      for (const w of alive) if (!w.spawned) this.#spawn(w);
+    }
     for (const w of [this.main, ...this.workers]) {
       if (!w || !w.ready || w.cur || w.off) continue;
       const q = w.main ? this.q : this.bq;
@@ -112,6 +137,7 @@ export class Engine {
       const lim = !w.main && j.nodes ? ' nodes ' + j.nodes : j.movetime ? ' movetime ' + j.movetime : '';
       this.#send(w, 'go' + (j.depth ? ' depth ' + j.depth : '') + lim);
     }
+    if (!this.bq.length && !this.workers.some(w => w.cur)) this.#scheduleIdle();
   }
   #line(w, l) {
     if (!w) return;
