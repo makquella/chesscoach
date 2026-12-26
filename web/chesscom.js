@@ -37,27 +37,34 @@ export async function connect(nick, onChange) {
     if (cc.months.length) await openMonth(cc.months.at(-1), onChange); else onChange();
   } catch (e) { if (my === gen) { cc.error = e.message; cc.loading = false; onChange(); } }
 }
+// Загружает месяц в кэш, не переключая календарь. Возвращает false, если ник сменился или запрос не удался.
+export async function loadMonth(m, { force = false } = {}) {
+  const my = gen;
+  if (cc.cache[m] && !force) return true;
+  if (!cc.nick || extraOnly(m)) { cc.cache[m] = mix(m); return true; }
+  const r = await get(`${cc.nick}/games/${m}`);
+  if (my !== gen) return false;
+  const days = {};
+  for (const g of r.games) {
+    if (g.rules !== 'chess' || !g.pgn) continue;
+    const side = g.white.username.toLowerCase() === cc.nick.toLowerCase() ? 'w' : 'b', me = side === 'w' ? g.white : g.black, op = side === 'w' ? g.black : g.white;
+    const t = new Date(g.end_time * 1000);
+    (days[dayKey(t)] ||= []).unshift({
+      pgn: g.pgn, t, side, op: op.username, opr: op.rating, myr: me.rating, tc: g.time_control, kind: g.time_class,
+      res: me.result === 'win' ? 'Победа' : op.result === 'win' ? 'Поражение' : 'Ничья', url: g.url,
+    });
+  }
+  raw[m] = days; cc.cache[m] = mix(m);
+  return true;
+}
 export async function openMonth(m, onChange, { force = false, keepDay = false } = {}) {
   const my = gen; cc.month = m; cc.error = ''; if (!keepDay) cc.day = null;
-  if ((!cc.cache[m] || force) && (!cc.nick || extraOnly(m))) cc.cache[m] = mix(m);
-  else if (!cc.cache[m] || force) {
-    cc.loading = !cc.cache[m]; onChange();
-    try {
-      const r = await get(`${cc.nick}/games/${m}`);
-      if (my !== gen) return;
-      const days = {};
-      for (const g of r.games) {
-        if (g.rules !== 'chess' || !g.pgn) continue;
-        const side = g.white.username.toLowerCase() === cc.nick.toLowerCase() ? 'w' : 'b', me = side === 'w' ? g.white : g.black, op = side === 'w' ? g.black : g.white;
-        const t = new Date(g.end_time * 1000);
-        (days[dayKey(t)] ||= []).unshift({
-          pgn: g.pgn, t, side, op: op.username, opr: op.rating, myr: me.rating, tc: g.time_control, kind: g.time_class,
-          res: me.result === 'win' ? 'Победа' : op.result === 'win' ? 'Поражение' : 'Ничья', url: g.url,
-        });
-      }
-      raw[m] = days; cc.cache[m] = mix(m);
-    } catch (e) { if (my === gen) { cc.error = e.message; cc.loading = false; onChange(); } return; }
-    if (cc.month === m) cc.loading = false;
+  if (!cc.cache[m] || force) {
+    const net = cc.nick && !extraOnly(m);
+    if (net) { cc.loading = !cc.cache[m]; onChange(); }
+    try { if (!await loadMonth(m, { force })) return; } catch (e) { if (my === gen) { cc.error = e.message; cc.loading = false; onChange(); } return; }
+    if (my !== gen) return;
+    if (net && cc.month === m) cc.loading = false;
   }
   if (cc.month !== m) return;
   if (!cc.day) cc.day = Object.keys(cc.cache[m]).sort().at(-1) || null;
