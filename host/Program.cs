@@ -69,9 +69,11 @@ class MainForm : Form
     readonly WebView2 view = new WebView2();
     readonly string bin = Path.Combine(Program.DataDir, "bin");
     readonly string dataFile = Path.Combine(Program.DataDir, "data.json");
+    readonly string gamesDir = Path.Combine(Program.DataDir, "games");
     readonly string themeFile = Path.Combine(Program.DataDir, "theme.txt");
     readonly Dictionary<string, Process> engines = new Dictionary<string, Process>();
     readonly object saveLock = new object();
+    readonly Dictionary<string, string> pendingGames = new Dictionary<string, string>();
     string pendingJson = null;
     bool saving = false;
     Task saveTask = null;
@@ -227,7 +229,7 @@ class MainForm : Form
         string cmd = sp < 0 ? m : m.Substring(0, sp), arg = sp < 0 ? "" : m.Substring(sp + 1);
         try
         {
-            if (cmd == "hello") { Send("env " + Environment.ProcessorCount); Send("data " + LoadData()); }
+            if (cmd == "hello") { Send("env " + Environment.ProcessorCount); SendGameAnalyses(); Send("data " + LoadData()); }
             else if (cmd == "engine") StartEngine("sf", Path.Combine(bin, "stockfish-19.exe"), "", "uci ", "exit");
             else if (cmd == "uci") Write("sf", arg);
             else if (cmd == "maia") StartMaia(arg);
@@ -236,9 +238,12 @@ class MainForm : Form
             else if (cmd == "theme") SetTheme(arg);
             else if (cmd == "cc") FetchChessCom(arg);
             else if (cmd == "li") FetchLichess(arg);
+            else if (cmd == "ai") FetchAi(arg);
             else if (cmd == "save") QueueSave(arg);
+            else if (cmd == "savegame") QueueGameSave(arg);
+            else if (cmd == "delgame") QueueGameDelete(arg);
         }
-        catch (Exception ex) { Send((cmd == "save" ? "savefail " : cmd.StartsWith("maia") ? "maiaexit " : "enginefail ") + ex.Message); }
+        catch (Exception ex) { Send((cmd == "save" || cmd == "savegame" || cmd == "delgame" ? "savefail " : cmd.StartsWith("maia") ? "maiaexit " : "enginefail ") + ex.Message); }
     }
 
     // Обращения в интернет: открытые API chess.com и Lichess, только чтение и только по нику игрока.
@@ -286,7 +291,71 @@ class MainForm : Form
         if (!IsDisposed) Send("li " + id + " " + reply);
     }
 
+    // Опциональный прокси для ИИ-тренера: разрешены только https:// и локальный http:// (localhost / 127.0.0.1).
+    static bool IsAllowedAiUrl(Uri uri)
+    {
+        if (uri == null || !uri.IsAbsoluteUri) return false;
+        if (uri.Scheme == "https") return true;
+        if (uri.Scheme == "http")
+        {
+            string h = uri.Host.ToLowerInvariant();
+            return h == "localhost" || h == "127.0.0.1";
+        }
+        return false;
+    }
+    async void FetchAi(string arg)
+    {
+        int i1 = arg.IndexOf(' ');
+        if (i1 <= 0) return;
+        string id = arg.Substring(0, i1);
+        int i2 = arg.IndexOf(' ', i1 + 1);
+        if (i2 <= i1) { if (!IsDisposed) Send("ai " + id + " 0 неверный запрос"); return; }
+        string urlStr = arg.Substring(i1 + 1, i2 - i1 - 1);
+        int i3 = arg.IndexOf(' ', i2 + 1);
+        if (i3 <= i2) { if (!IsDisposed) Send("ai " + id + " 0 неверный запрос"); return; }
+        string authB64 = arg.Substring(i2 + 1, i3 - i2 - 1);
+        string bodyJson = arg.Substring(i3 + 1);
+        string reply;
+        try
+        {
+            Uri uri;
+            if (!Uri.TryCreate(urlStr, UriKind.Absolute, out uri) || !IsAllowedAiUrl(uri))
+                throw new ArgumentException("разрешены только https:// или http://localhost");
+            using (var req = new HttpRequestMessage(HttpMethod.Post, uri))
+            {
+                req.Content = new StringContent(bodyJson, Encoding.UTF8, "application/json");
+                if (authB64 != "-")
+                {
+                    string auth = Encoding.UTF8.GetString(Convert.FromBase64String(authB64));
+                    if (!req.Headers.TryAddWithoutValidation("Authorization", auth))
+                        throw new ArgumentException("неверный заголовок Authorization");
+                }
+                using (HttpResponseMessage r = await http.SendAsync(req))
+                    reply = (int)r.StatusCode + " " + await r.Content.ReadAsStringAsync();
+            }
+        }
+        catch (Exception ex) { reply = "0 " + ex.Message; }
+        if (!IsDisposed) Send("ai " + id + " " + reply);
+    }
+
+    static readonly Regex safeGameId = new Regex("^[A-Za-z0-9_-]{1,100}\\z");
     static bool LooksComplete(string s) { s = s.Trim(); return s.StartsWith("{") && s.EndsWith("}"); }
+
+    void SendGameAnalyses()
+    {
+        if (!Directory.Exists(gamesDir)) return;
+        foreach (string f in Directory.GetFiles(gamesDir, "*.json"))
+        {
+            string id = Path.GetFileNameWithoutExtension(f);
+            if (!safeGameId.IsMatch(id)) continue;
+            try
+            {
+                string s = File.ReadAllText(f, Encoding.UTF8);
+                if (LooksComplete(s)) Send("gamean " + id + " " + s);
+            }
+            catch { }
+        }
+    }
 
     string LoadData()
     {
@@ -300,10 +369,40 @@ class MainForm : Form
         lock (saveLock)
         {
             pendingJson = json;
-            if (saving) return;
-            saving = true;
-            saveTask = Task.Run((Action)FlushSaves);
+            EnsureFlushLocked();
         }
+    }
+
+    void QueueGameSave(string arg)
+    {
+        int sp = arg.IndexOf(' ');
+        if (sp <= 0) return;
+        string id = arg.Substring(0, sp);
+        string json = arg.Substring(sp + 1);
+        if (!safeGameId.IsMatch(id) || !LooksComplete(json)) return;
+        lock (saveLock)
+        {
+            pendingGames[id] = json;
+            EnsureFlushLocked();
+        }
+    }
+
+    void QueueGameDelete(string arg)
+    {
+        string id = arg.Trim();
+        if (!safeGameId.IsMatch(id)) return;
+        lock (saveLock)
+        {
+            pendingGames[id] = null;
+            EnsureFlushLocked();
+        }
+    }
+
+    void EnsureFlushLocked()
+    {
+        if (saving) return;
+        saving = true;
+        saveTask = Task.Run((Action)FlushSaves);
     }
 
     void FlushSaves()
@@ -311,16 +410,45 @@ class MainForm : Form
         while (true)
         {
             string json;
+            List<KeyValuePair<string, string>> gameOps = null;
             lock (saveLock)
             {
-                if (pendingJson == null) { saving = false; return; }
+                if (pendingJson == null && pendingGames.Count == 0) { saving = false; return; }
                 json = pendingJson;
                 pendingJson = null;
+                if (pendingGames.Count > 0)
+                {
+                    gameOps = new List<KeyValuePair<string, string>>(pendingGames);
+                    pendingGames.Clear();
+                }
             }
             try
             {
-                SaveData(json);
-                if (!IsDisposed) PostRaw("saved");
+                if (gameOps != null)
+                {
+                    Directory.CreateDirectory(gamesDir);
+                    foreach (KeyValuePair<string, string> kv in gameOps)
+                    {
+                        string path = Path.Combine(gamesDir, kv.Key + ".json");
+                        if (kv.Value == null)
+                        {
+                            if (File.Exists(path)) File.Delete(path);
+                        }
+                        else
+                        {
+                            string tmp = path + ".tmp";
+                            File.WriteAllText(tmp, kv.Value, new UTF8Encoding(false));
+                            if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                            // Только после записи на диск приложение уберёт этот разбор из data.json.
+                            if (!IsDisposed) PostRaw("gamesaved " + kv.Key);
+                        }
+                    }
+                }
+                if (json != null)
+                {
+                    SaveData(json);
+                    if (!IsDisposed) PostRaw("saved");
+                }
             }
             catch (Exception ex)
             {

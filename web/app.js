@@ -18,6 +18,7 @@ import * as Rush from './rush.js';
 import * as Calc from './calc.js';
 import * as Traps from './traps.js';
 import * as Xai from './xai.js';
+import * as AiCoach from './aicoach.js';
 import * as Backup from './backup.js';
 import * as Progress from './progress.js';
 import * as Today from './today.js';
@@ -40,7 +41,7 @@ const plural = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : n
 const ICO = { first: 'M3 2h3v14H3zM16 2v14L7 9z', prev: 'M14 2v14L4 9z', next: 'M4 2v14l10-7z', last: 'M12 2h3v14h-3zM2 2v14l9-7z', flip: 'M5 1l4 5H6v7H4V6H1zM13 17l-4-5h3V5h2v7h3z' };
 const ico = k => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${ICO[k]}"/></svg>`;
 
-let db = { games: [], nicks: [], ccNick: '', liNick: '', preset: 'normal', srs: {}, theme: 'auto', board: 'graphite', level: 'auto', device: 'gpu', play: null, auto: true, sound: true, xai: true, tac: null, days: {}, plan: null, seen: null };
+let db = { games: [], nicks: [], ccNick: '', liNick: '', preset: 'normal', srs: {}, theme: 'auto', board: 'graphite', level: 'auto', device: 'gpu', play: null, auto: true, sound: true, xai: true, ai: { ...AiCoach.DEFAULT_AI }, tac: null, days: {}, plan: null, seen: null };
 let book = {}, view = 'library', queue = [], running = null;
 let cur = null;      // открытая партия
 let ply = 0;         // сколько полуходов сделано
@@ -49,8 +50,60 @@ let flip = false, cg = null, live = null;
 let tab = 'day', editNick = false;
 
 // ---------- хранение ----------
+const SAFE_ID = /^[A-Za-z0-9_-]{1,100}$/;
+const pendingAn = new Map();
+host.on('gamean', arg => {
+  const i = arg.indexOf(' ');
+  if (i > 0) try { pendingAn.set(arg.slice(0, i), JSON.parse(arg.slice(i + 1))); } catch { /* пропускаем битый файл */ }
+});
+// Разбор уходит из data.json только после того, как хост подтвердил запись отдельного файла (gamesaved).
+// Пока подтверждения нет (или запись не удалась), разбор остаётся и в data.json — так он не потеряется.
+const unconfirmed = new Map(); // id → сколько записей отправлено и ещё не подтверждено
+function saveGame(g) {
+  if (!g?.an || !SAFE_ID.test(g.id)) return;
+  g._anSaved = false;
+  unconfirmed.set(g.id, (unconfirmed.get(g.id) || 0) + 1);
+  host.send('savegame ' + g.id + ' ' + JSON.stringify(g.an));
+}
+host.on('gamesaved', id => {
+  const n = (unconfirmed.get(id) || 1) - 1;
+  if (n > 0) { unconfirmed.set(id, n); return; }
+  unconfirmed.delete(id);
+  const g = db.games.find(x => x.id === id);
+  if (g?.an) { g._anSaved = true; save(); }
+});
+function stripMeta(d) {
+  return {
+    ...d,
+    games: d.games.map(g => {
+      if (!g._anSaved && !('_anSaved' in g)) return g;
+      const copy = { ...g };
+      if (copy._anSaved) delete copy.an;
+      delete copy._anSaved;
+      return copy;
+    }),
+  };
+}
+let aiSeq = 0;
+const aiWait = new Map();
+host.on('ai', arg => {
+  const i1 = arg.indexOf(' '), i2 = arg.indexOf(' ', i1 + 1);
+  if (i1 <= 0 || i2 <= i1) return;
+  const id = arg.slice(0, i1), status = +arg.slice(i1 + 1, i2), body = arg.slice(i2 + 1);
+  const done = aiWait.get(id);
+  if (done) { aiWait.delete(id); done({ status, body }); }
+});
+const sendAi = (url, authB64, bodyJson) => new Promise(res => {
+  const id = String(++aiSeq);
+  aiWait.set(id, res);
+  host.send(`ai ${id} ${url} ${authB64} ${bodyJson}`);
+});
 let saveT;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(() => host.send('save ' + JSON.stringify(db)), 250); };
+const save = () => { clearTimeout(saveT); saveT = setTimeout(() => {
+  // Разбор сброшен (например, «Заново»): убираем и отдельный файл, иначе при запуске вернётся старый.
+  for (const g of db.games) if (g._anSaved && !g.an) { delete g._anSaved; if (SAFE_ID.test(g.id)) host.send('delgame ' + g.id); }
+  host.send('save ' + JSON.stringify(stripMeta(db)));
+}, 250); };
 let toastT;
 function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 4200); }
 const engine = new Engine(m => toast('Движок не запустился: ' + m));
@@ -150,8 +203,8 @@ async function backfill(first) {
   filling = true; let any = false;
   for (const g of [...(first ? [first] : []), ...db.games]) {
     if (running) break;
-    if (old(g)) { C.refresh(g, book); any = true; save(); if (view === 'review' && cur?.id === g.id) update(); await sleep(0); }
-    if (!maia.dead && stale(g) && await human(g)) { any = true; save(); if (view === 'review' && cur?.id === g.id) update(); }
+    if (old(g)) { C.refresh(g, book); any = true; saveGame(g); save(); if (view === 'review' && cur?.id === g.id) update(); await sleep(0); }
+    if (!maia.dead && stale(g) && await human(g)) { any = true; saveGame(g); save(); if (view === 'review' && cur?.id === g.id) update(); }
   }
   filling = false;
   if (any && view === 'progress') render();
@@ -187,7 +240,7 @@ async function runQueue() {
           if (running.stop) { ev = null; break; }
           if (r?.length) C.explainSac(n, mvs[i].after, r[0]);
         }
-        if (ev && !running.stop) { g.an = { ...an, preset: db.preset }; await human(g); save(); }
+        if (ev && !running.stop) { g.an = { ...an, preset: db.preset }; await human(g); saveGame(g); save(); }
       }
     } catch (e) { console.error(e); toast('Ошибка анализа: ' + e.message); }
     running = null; jobLabel();
@@ -326,8 +379,9 @@ function renderReview() {
     $('#tolib').onclick = () => go('library'); $('#fr').onclick = () => openBoard(); return;
   }
   const busy = running?.id === cur.id;
+  const aiPanel = db.ai?.mode && db.ai.mode !== 'off' ? `<details class="aicoach" id="aipanel"><summary>Спросить тренера</summary><div class="ai-q"><button class="lnk" data-aq="Почему этот ход — ошибка или неточность?">Почему это ошибка?</button><button class="lnk" data-aq="Какой здесь лучший план?">Какой план?</button><button class="lnk" data-aq="Что грозит сопернику?">Что грозит?</button></div><form id="aiform"><input type="text" id="aiinp" placeholder="Задай вопрос или проверь ход (напр. Фh5, Nf3)" autocomplete="off"><button class="btn pri" id="aisend">Спросить</button></form><div class="ai-out" id="aiout"></div></details>` : '';
   main.innerHTML = `<div class="play"><div class="board" id="board"></div><div class="bar" id="bar"><i></i><span class="num"></span></div>
-  <section class="side"><div class="pl" id="top"></div><div class="slab" id="coach" aria-live="polite"></div><div id="graph"></div>
+  <section class="side"><div class="pl" id="top"></div><div class="slab" id="coach" aria-live="polite"></div>${aiPanel}<div id="graph"></div>
   <div class="low"><div id="lines"></div><div id="moves"></div></div>
   <div class="ctl"><button data-k="Home" title="В начало (Home)">${ico('first')}</button><button data-k="ArrowLeft" title="Назад (←)">${ico('prev')}</button><button data-k="ArrowRight" title="Вперёд (→)">${ico('next')}</button><button data-k="End" title="В конец (End)">${ico('last')}</button><button data-k="f" title="Перевернуть доску (F)">${ico('flip')}</button><button id="xai" title="Визуальные подсказки XAI (связки, висячие фигуры, опасность королю)" aria-pressed="${db.xai !== false}">${db.xai !== false ? 'XAI' : 'XAI выкл'}</button><button id="fen" title="Скопировать позицию">FEN</button>${cur.free ? '' : `<button id="pgnout" title="Скопировать PGN с разбором">PGN</button><button id="re" title="Разобрать партию заново" ${busy ? 'disabled' : ''}>Заново</button>`}</div>
   <div class="pl" id="bot"></div></section></div>`;
@@ -338,6 +392,46 @@ function renderReview() {
   if ($('#re')) $('#re').onclick = () => { cur.an = null; follow = true; enqueue([cur.id], true); renderReview(); };
   $('#fen').onclick = () => navigator.clipboard.writeText(position().fen).then(() => toast('Позиция скопирована'), () => toast(position().fen));
   if ($('#pgnout')) $('#pgnout').onclick = () => { const p = C.exportPgn(cur); navigator.clipboard.writeText(p).then(() => toast('PGN с разбором скопирован'), () => toast('Не удалось скопировать PGN')); };
+  if ($('#aiform')) {
+    const runAsk = async question => {
+      const q = question.trim(), out = $('#aiout'), btn = $('#aisend');
+      if (!q || !out) return;
+      btn.disabled = true; out.textContent = 'Проверяю варианты и думаю…';
+      try {
+        const p = position(), mvs = C.replay(cur), off = !!vari?.idx || cur.free;
+        const note = !off && cur.an && ply ? cur.an.notes[ply - 1] : null, m = mvs[ply - 1];
+        const fenCheck = note ? m.before : p.fen;
+        const mentioned = AiCoach.extractMentionedMoves(q, fenCheck);
+        const refutations = [];
+        for (const mv of mentioned) {
+          const ch = new Chess(fenCheck);
+          try {
+            ch.move(C.uciMove(mv.uci));
+            const t = C.terminal(ch);
+            let ev = t;
+            if (!ev) {
+              const r = await engine.search({ pos: 'fen ' + ch.fen(), turn: ch.turn(), movetime: 400, multipv: 1, live: true }).promise;
+              ev = r?.[0] || null;
+            }
+            if (ev) {
+              const pvText = ev.lines?.[0]?.pv ? C.pvSans(ch.fen(), ev.lines[0].pv, 4).join(' ') : ev.pv ? C.pvSans(ch.fen(), ev.pv, 4).join(' ') : '';
+              refutations.push({ san: mv.san, ev, pvText });
+            }
+          } catch { /* пропускаем */ }
+        }
+        const evalBefore = !off && cur.an ? cur.an.ev[Math.max(0, ply - 1)] : evalNow();
+        const evalAfter = !off && cur.an && ply ? cur.an.ev[ply] : null;
+        const fusion = note ? Fusion.complexity(evalBefore, note, m.color) : null;
+        const timeNote = note ? Tm.note(cur, ply - 1) : '';
+        const ctx = AiCoach.buildCoachContext({ fen: fenCheck, ply, moveSan: m?.san, note, evalBefore, evalAfter, fusion, timeNote, maiaRow: note?.ht, refutations });
+        const ans = await AiCoach.askCoach(db.ai, ctx, q, sendAi);
+        out.textContent = ans;
+      } catch (e) { out.textContent = 'Ошибка: ' + (e?.message || e); }
+      if ($('#aisend')) $('#aisend').disabled = false;
+    };
+    $('#aiform').onsubmit = e => { e.preventDefault(); runAsk($('#aiinp').value); };
+    main.querySelectorAll('[data-aq]').forEach(b => b.onclick = () => { $('#aiinp').value = b.dataset.aq; runAsk(b.dataset.aq); });
+  }
   drawGraph(); drawMoves(); update();
 }
 function setHero(g, side) {
@@ -772,7 +866,7 @@ function drawList(top) {
   el.querySelectorAll('[data-x]').forEach(r => r.onclick = () => { try { openGame(ccAdd(list[r.dataset.x])); } catch (e) { toast('Партия не читается: ' + e.message); } });
   el.querySelectorAll('[data-id]').forEach(r => r.onclick = () => openGame(byId(r.dataset.id)));
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
-    if (b.dataset.sure) { const id = b.dataset.del; autoIds.delete(id); if (running?.id === id) { running.stop = true; running.job?.cancel(); } queue = queue.filter(x => x !== id); db.games = db.games.filter(g => g.id !== id); for (const k in db.srs) if (k.startsWith(id + ':')) delete db.srs[k]; if (cur?.id === id) cur = null; save(); jobLabel(); if (db.games.length || db.ccNick || db.liNick) drawList(); else renderLibrary(); }
+    if (b.dataset.sure) { const id = b.dataset.del; autoIds.delete(id); if (running?.id === id) { running.stop = true; running.job?.cancel(); } queue = queue.filter(x => x !== id); db.games = db.games.filter(g => g.id !== id); if (SAFE_ID.test(id)) host.send('delgame ' + id); for (const k in db.srs) if (k.startsWith(id + ':')) delete db.srs[k]; if (cur?.id === id) cur = null; save(); jobLabel(); if (db.games.length || db.ccNick || db.liNick) drawList(); else renderLibrary(); }
     else { b.dataset.sure = 1; b.textContent = 'Удалить?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '✕'; } }, 3000); }
   });
 }
@@ -801,6 +895,7 @@ function settings() {
   <div><h3>Звуки доски</h3><div class="opt">${opt('sn', true, 'Включены')}${opt('sn', false, 'Выключены')}</div></div>
   <div><h3>Ник на Lichess</h3><input type="text" id="linick" value="${esc(db.liNick || '')}" placeholder="Необязательно" autocomplete="off" spellcheck="false"><p class="mut" style="margin-top:6px">${li.error ? esc(li.error) : 'Партии за два месяца лягут в тот же календарь, что и chess.com.'}</p></div>
   <div><h3>Мои ники через запятую</h3><input type="text" id="nicks" value="${esc(db.nicks.join(', '))}" spellcheck="false"><p class="mut" style="margin-top:6px">По ним программа понимает, где твои ходы.</p></div>
+  <div><h3>ИИ-тренер (необязательно)</h3><div class="opt"><button data-aim="off" class="${(db.ai?.mode || 'off') === 'off' ? 'on' : ''}">Выкл</button><button data-aim="ollama" class="${db.ai?.mode === 'ollama' ? 'on' : ''}">Ollama</button><button data-aim="openai" class="${db.ai?.mode === 'openai' ? 'on' : ''}">OpenAI API</button></div>${db.ai?.mode && db.ai.mode !== 'off' ? `<div class="ai-cfg"><input type="text" id="aiurl" placeholder="${esc(AiCoach.DEFAULTS[db.ai.mode]?.url || '')}" value="${esc(db.ai.url || '')}" spellcheck="false"><input type="text" id="aimod" placeholder="${esc(AiCoach.DEFAULTS[db.ai.mode]?.model || '')}" value="${esc(db.ai.model || '')}" spellcheck="false">${db.ai.mode === 'openai' ? `<input type="password" id="aikey" placeholder="API-ключ (хранится только локально)" value="${esc(db.ai.key || '')}" autocomplete="off">` : ''}</div>` : ''}<p class="mut" style="margin-top:6px">По умолчанию выключен. Ключ не попадает в резервные копии.</p></div>
   ${Backup.section()}</div>
   <div class="row"><button class="btn pri" id="cl">Готово</button><span class="sp"></span><button class="lnk" id="ab">О программе и лицензии</button></div>`);
   const again = () => { save(); settings(); };
@@ -824,9 +919,15 @@ function settings() {
     });
   };
   $('#nicks').onchange = e => { db.nicks = e.target.value.split(',').map(s => s.trim()).filter(Boolean); for (const g of db.games) g.hero = heroOf(g) ?? g.hero; save(); jobLabel(); if (view !== 'train') render(); };
+  d.querySelectorAll('[data-aim]').forEach(b => b.onclick = () => { db.ai = { ...AiCoach.DEFAULT_AI, ...(db.ai || {}), mode: b.dataset.aim }; again(); });
+  if ($('#aiurl')) $('#aiurl').onchange = e => { db.ai = { ...AiCoach.DEFAULT_AI, ...(db.ai || {}), url: e.target.value.trim() }; save(); };
+  if ($('#aimod')) $('#aimod').onchange = e => { db.ai = { ...AiCoach.DEFAULT_AI, ...(db.ai || {}), model: e.target.value.trim() }; save(); };
+  if ($('#aikey')) $('#aikey').onchange = e => { db.ai = { ...AiCoach.DEFAULT_AI, ...(db.ai || {}), key: e.target.value.trim() }; save(); };
   $('#cl').onclick = () => d.close(); $('#ab').onclick = about;
   const restore = (next, msg) => {
-    const nick = db.ccNick, lin = db.liNick; db = next; queue = []; save(); applyTheme(); maia.use(db.device); sound.on = db.sound;
+    const nick = db.ccNick, lin = db.liNick; db = next; queue = [];
+    for (const g of db.games) if (g.an) saveGame(g);
+    save(); applyTheme(); maia.use(db.device); sound.on = db.sound;
     d.close(); go(view === 'review' ? 'library' : view); toast(msg);
     if ((db.ccNick || '') !== (nick || '')) connect(db.ccNick || '', ccChanged);
     if ((db.liNick || '') !== (lin || '')) liConnect(db.liNick || '', ccChanged);
@@ -1231,6 +1332,11 @@ Calc.init({ main, db: () => db, view: () => view, rating: () => tac().r, go, mak
 host.on('env', n => engine.start(+n));
 host.on('data', async s => {
   try { db = { ...db, ...JSON.parse(s) }; } catch { toast('Файл данных повреждён, начинаю с пустой базы'); }
+  for (const g of db.games) {
+    if (!g.an && pendingAn.has(g.id)) { g.an = pendingAn.get(g.id); g._anSaved = true; }
+  }
+  pendingAn.clear();
+  if (!db.ai) db.ai = { ...AiCoach.DEFAULT_AI };
   if (BROWSER && !db.pset && db.preset === 'normal') db.preset = 'phone'; // глубину сам не выбирал — в браузере быстрее
   if (!PRESETS[db.preset]) db.preset = 'normal';
   applyTheme(); maia.use(db.device); sound.on = db.sound;

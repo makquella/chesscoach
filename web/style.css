@@ -525,3 +525,12 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 .tree-maia{display:flex;flex-wrap:wrap;gap:10px;font-size:13px;padding:6px 10px;background:var(--t1)}
 .traps{grid-column:1/-1;border-top:2px solid var(--ink);padding:20px 24px}
 @media(max-width:700px){.tree-row{grid-template-columns:64px 1fr 52px}.tree-row>:last-child{display:none}}
+/* опциональный ИИ-тренер */
+.aicoach{border-top:2px solid var(--ink);padding:8px 18px;font-size:13.5px}
+.aicoach summary{cursor:pointer;font-weight:700;user-select:none}
+.ai-q{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
+.aicoach form{display:flex;gap:6px;margin-top:6px}
+.aicoach input[type=text]{flex:1;min-width:0;padding:6px 10px;border-width:1.5px;font-size:13.5px}
+.ai-out{margin-top:8px;white-space:pre-wrap;line-height:1.4;max-height:160px;overflow-y:auto}
+.ai-cfg{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.ai-cfg input{padding:6px 10px;border-width:1.5px;font-size:13.5px}

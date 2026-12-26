@@ -10,24 +10,53 @@ let multi = !APPLE && self.crossOriginIsolated && typeof SharedArrayBuffer !== '
 const subs = [];
 const reply = s => setTimeout(() => { for (const f of subs) f({ data: s }); });
 
-// IndexedDB: одно хранилище ключ-значение, весь db — одна строка JSON.
+// IndexedDB v2: 'kv' — метаданные базы, 'games' — разборы партий по отдельности.
+const SAFE_GAME_ID = /^[A-Za-z0-9_-]{1,100}$/;
 let conn;
 const open = () => conn ||= new Promise((ok, bad) => {
-  const r = indexedDB.open('chesscoach', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  const r = indexedDB.open('chesscoach', 2);
+  r.onupgradeneeded = () => {
+    const d = r.result;
+    if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+    if (!d.objectStoreNames.contains('games')) d.createObjectStore('games');
+  };
   r.onsuccess = () => ok(r.result); r.onerror = () => { conn = null; bad(r.error); };
 });
-const idb = async (mode, f) => {
-  const t = (await open()).transaction('kv', mode), q = f(t.objectStore('kv'));
+const idb = async (storeName, mode, f) => {
+  const t = (await open()).transaction(storeName, mode), q = f(t.objectStore(storeName));
   return new Promise((ok, bad) => { t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => bad(t.error); });
 };
 const LS = 'chesscoach-db';
 async function load() {
-  try { const v = await idb('readonly', s => s.get('db')); if (v) return v; } catch { /* приватный режим: ниже localStorage */ }
+  try { const v = await idb('kv', 'readonly', s => s.get('db')); if (v) return v; } catch { /* приватный режим: ниже localStorage */ }
   return localStorage.getItem(LS) || '{}';
 }
+async function loadGames() {
+  try {
+    const d = await open();
+    const tx = d.transaction('games', 'readonly'), st = tx.objectStore('games');
+    const out = [];
+    await new Promise((ok, bad) => {
+      const req = st.openCursor();
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (cur) { out.push([String(cur.key), cur.value]); cur.continue(); } else ok();
+      };
+      req.onerror = () => bad(req.error);
+    });
+    return out;
+  } catch { return []; }
+}
+async function storeGame(id, json) {
+  if (!SAFE_GAME_ID.test(id)) return;
+  try { await idb('games', 'readwrite', st => st.put(json, id)); reply('gamesaved ' + id); } catch (e) { reply('savefail ' + (e?.message || e)); }
+}
+async function deleteGame(id) {
+  if (!SAFE_GAME_ID.test(id)) return;
+  try { await idb('games', 'readwrite', st => st.delete(id)); } catch { /* игнорируем */ }
+}
 async function store(s) {
-  try { await idb('readwrite', st => st.put(s, 'db')); reply('saved'); return; } catch { /* пробуем localStorage */ }
+  try { await idb('kv', 'readwrite', st => st.put(s, 'db')); reply('saved'); return; } catch { /* пробуем localStorage */ }
   try { localStorage.setItem(LS, s); reply('saved'); } catch (e) { reply('savefail ' + (e?.message || e)); }
 }
 
@@ -62,13 +91,44 @@ async function get(tag, id, url, ok, headers) {
   reply(`${tag} ${id} ${r}`);
 }
 
+function isAllowedAiUrl(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.protocol === 'https:') return true;
+    return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
+  } catch { return false; }
+}
+async function postAi(arg) {
+  const i1 = arg.indexOf(' '), i2 = arg.indexOf(' ', i1 + 1), i3 = arg.indexOf(' ', i2 + 1);
+  if (i1 <= 0 || i2 <= i1 || i3 <= i2) return;
+  const id = arg.slice(0, i1), url = arg.slice(i1 + 1, i2), authB64 = arg.slice(i2 + 1, i3), body = arg.slice(i3 + 1);
+  let r;
+  try {
+    if (!isAllowedAiUrl(url)) throw new Error('разрешены только https:// или http://localhost');
+    const headers = { 'Content-Type': 'application/json' };
+    if (authB64 !== '-') {
+      const bytes = Uint8Array.from(atob(authB64), c => c.charCodeAt(0));
+      headers.Authorization = new TextDecoder().decode(bytes);
+    }
+    const res = await fetch(url, { method: 'POST', headers, body });
+    r = res.status + ' ' + await res.text();
+  } catch (e) { r = '0 ' + (e?.message || e); }
+  reply(`ai ${id} ${r}`);
+}
+
 function send(m) {
   const i = m.indexOf(' '), cmd = i < 0 ? m : m.slice(0, i), arg = i < 0 ? '' : m.slice(i + 1);
   if (cmd === 'hello') {
     navigator.storage?.persist?.().catch(() => {});
     reply('env ' + (navigator.hardwareConcurrency || 2));
-    load().then(s => reply('data ' + s));
+    Promise.all([loadGames(), load()]).then(([games, s]) => {
+      for (const [id, json] of games) reply(`gamean ${id} ${json}`);
+      reply('data ' + s);
+    });
   } else if (cmd === 'save') store(arg);
+  else if (cmd === 'savegame') { const j = arg.indexOf(' '); if (j > 0) storeGame(arg.slice(0, j), arg.slice(j + 1)); }
+  else if (cmd === 'delgame') deleteGame(arg.trim());
+  else if (cmd === 'ai') postAi(arg);
   else if (cmd === 'engine') engine();
   else if (cmd === 'uci') uci(arg);
   else if (cmd === 'cc' || cmd === 'li') {
