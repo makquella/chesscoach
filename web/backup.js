@@ -3,7 +3,21 @@
 
 const p2 = n => String(n).padStart(2, '0');
 export const fileName = (d = new Date()) => `chesscoach-backup-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}.json`;
-export const serialize = db => JSON.stringify(db);
+export const serialize = db => {
+  const clean = {
+    ...db,
+    games: (db.games || []).map(g => {
+      if (!g || typeof g !== 'object' || !('_anSaved' in g)) return g;
+      const copy = { ...g };
+      delete copy._anSaved;
+      return copy;
+    }),
+  };
+  if (clean.ai && typeof clean.ai === 'object' && clean.ai.key) {
+    clean.ai = { ...clean.ai, key: '' };
+  }
+  return JSON.stringify(clean);
+};
 
 const obj = x => !!x && typeof x === 'object' && !Array.isArray(x);
 const BAD = new Set(['__proto__', 'constructor', 'prototype']);
