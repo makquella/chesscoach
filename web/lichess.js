@@ -69,3 +69,4 @@ export async function liRefresh(onChange) {
   const my = gen;
   try { if (await pull(my)) remix(onChange); } catch { /* попробуем в следующий раз */ }
 }
+export { get as liGet };
