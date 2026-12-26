@@ -1,0 +1,4 @@
+# Cloudflare Pages: изоляция страницы, чтобы работал многопоточный Stockfish (SharedArrayBuffer).
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

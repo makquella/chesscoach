@@ -1,0 +1,176 @@
+// «Мой репертуар»: дерево дебютов из своих партий и позиции, где в дебюте уходят очки.
+import { Chess } from './lib/chess.js';
+import * as C from './core.js';
+
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
+const TREE = 12;   // сколько полуходов в дереве
+const OPEN = 30;   // дальше этого полухода дыры уже не дебютные
+const LOSS = 5;    // от такой потери ход вне теории считается дырой
+const PTS = { d: .5, 1: 1, 0: 0 };
+
+const pts = g => g.result === '1/2-1/2' ? 'd' : g.result === '*' ? null : (g.result === '1-0') === (g.hero === 'w') ? '1' : '0';
+const own = g => !!(g.an && g.hero && g.an.notes?.length && g.an.ev?.length && C.epd(g.start) === START);
+
+// Дерево ходов по цвету и дыры. Чистая функция: на входе партии, на выходе { tree, holes }.
+export function build(games) {
+  const tree = { w: node(), b: node() }, map = new Map();
+  for (const g of games) {
+    if (!own(g)) continue;
+    const mvs = C.replay(g), { notes } = g.an, p = pts(g), me = g.hero;
+    // дерево
+    let nd = tree[me]; nd.n++; if (p) { nd.f++; nd.s += PTS[p]; }
+    for (let i = 0; i < Math.min(TREE, mvs.length); i++) {
+      const m = mvs[i];
+      nd = nd.kids.get(m.lan) || nd.kids.set(m.lan, node(m.san, m.lan)).get(m.lan);
+      nd.n++; if (p) { nd.f++; nd.s += PTS[p]; }
+      if (m.color === me) { nd.mine = true; nd.loss += notes[i]?.loss ?? 0; nd.at ||= []; nd.at.push({ g, i }); }
+    }
+    // дыры
+    const out = notes.findIndex(n => n.cls !== 'book');
+    if (out < 0 || out >= OPEN) continue;
+    if (mvs[out].color === me) { if (notes[out].loss >= LOSS) add(map, g, mvs, out, 'out'); continue; }
+    // Соперник свернул с теории: смотрим два следующих своих хода.
+    for (const j of [out + 1, out + 3]) if (mvs[j] && C.isSerious(notes[j]?.cls)) { add(map, g, mvs, j, 'foe'); break; }
+  }
+  // Частая ветка с плохим счётом: свой ход, сыгранный хотя бы трижды, принёс не больше трети очков.
+  const walk = nd => { for (const k of nd.kids.values()) {
+    if (k.mine && k.n >= 3 && k.f >= 3 && k.s / k.f <= .35 && k.loss / k.n >= 3) for (const { g, i } of k.at) add(map, g, C.replay(g), i, 'score');
+    walk(k);
+  } };
+  walk(tree.w); walk(tree.b);
+  const holes = [...map.values()].map(h => {
+    const ms = [...h.moves.values()].filter(x => x.lan !== h.best).sort((a, b) => b.n - a.n);
+    return { ...h, usual: ms[0], moves: ms, games: h.games.size, avg: h.loss / h.games.size, kinds: [...h.kinds] };
+  }).filter(h => h.usual).sort((a, b) => b.loss - a.loss);
+  return { tree, holes };
+}
+function node(san = '', lan = '') { return { san, lan, n: 0, s: 0, f: 0, loss: 0, kids: new Map() }; }
+
+// Позиции сливаются по FEN без счётчиков ходов: одна и та же дыра из разных партий.
+function add(map, g, mvs, i, kind) {
+  const m = mvs[i], key = C.epd(m.before), top = g.an.ev[i]?.lines?.[0];
+  let h = map.get(key);
+  if (!h) {
+    if (!top?.pv?.[0]) return;
+    h = { key, fen: m.before, side: m.color, last: mvs[i - 1]?.lan, best: top.pv[0], pv: top.pv, depth: top.depth ?? 0, ev: g.an.ev[i],
+      bestSan: C.pvSans(m.before, top.pv, 1)[0], line: C.numbered(g.start, mvs.slice(0, i).map(x => x.san)), moves: new Map(), games: new Set(), loss: 0, kinds: new Set() };
+    map.set(key, h);
+  } else if ((top?.depth ?? 0) > h.depth && top.pv?.[0]) Object.assign(h, { best: top.pv[0], pv: top.pv, depth: top.depth, ev: g.an.ev[i], bestSan: C.pvSans(m.before, top.pv, 1)[0] });
+  h.kinds.add(kind);
+  if (h.games.has(g.id)) return;
+  h.games.add(g.id); h.loss += g.an.notes[i]?.loss ?? 0;
+  const x = h.moves.get(m.lan) || h.moves.set(m.lan, { lan: m.lan, san: m.san, n: 0, g: g.id, i }).get(m.lan); x.n++;
+}
+
+// ---------- связь с приложением ----------
+let H = null, memo = { sig: null, holes: [] }, t = null, demo = 0;
+// h: { main, db(), view(), save, jobLabel, slab, setBoard, makeBoard, mini, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo, engine, sleep, openGame, back, INTERVAL, DAY }
+export function init(h) { H = h; }
+
+export function holes() {
+  if (!H) return [];
+  const gs = H.db().games, sig = gs.length + '|' + gs.reduce((s, g) => s + (own(g) ? 1 : 0), 0) + '|' + H.db().nicks.join(',');
+  if (memo.sig !== sig) memo = { sig, holes: build(gs).holes };
+  return memo.holes;
+}
+const KEY = h => 'rp:' + h.key;
+const state = h => { const s = H.db().srs[KEY(h)]; return !s ? 'new' : s.due <= Date.now() ? 'due' : s.box ? 'known' : 'wait'; };
+export const due = () => holes().filter(h => state(h) === 'due').sort((a, b) => H.db().srs[KEY(a)].due - H.db().srs[KEY(b)].due);
+
+function blurb(h) {
+  const { rich, plural } = H, fig = s => rich(C.fig(s));
+  const pre = h.kinds.includes('foe') ? 'Соперник свернул с теории. ' : h.kinds.includes('score') && h.games >= 3 ? 'Частая у тебя линия, а очков в ней мало. ' : '';
+  return `${pre}В ${plural(h.games, 'партии', 'партиях', 'партиях')} ты здесь играл ${fig(h.usual.san)} и терял в среднем ${Math.round(h.avg)}% шансов. Сильнее ${fig(h.bestSan)}.`;
+}
+
+// Секция для экрана дебютов.
+export function section() {
+  const list = holes().slice(0, 6), d = due(), any = H.db().games.some(own);
+  const head = `<div class="hd"><h2>Мой репертуар</h2><span class="sp"></span>${d.length ? `<button class="btn pri" id="rprep">Повторить ${H.plural(d.length, 'позицию', 'позиции', 'позиций')}</button>` : ''}</div>`;
+  if (!list.length) return `<section class="rpt">${head}<p class="mut">${any ? 'В разобранных партиях дебют без дыр: дорогих ошибок в первых ходах нет.' : 'Секция заполнится, когда разберёшь свои партии: здесь появятся позиции из твоих дебютов, где уходят очки.'}</p></section>`;
+  return `<section class="rpt">${head}<p class="mut">Позиции из твоих партий, где в дебюте теряется больше всего.</p><div class="rpl">${list.map((h, k) => `<div class="rph"><span class="mini"></span><span class="ot"><span class="mv1">${rich0(h.line || 'Начальная позиция')}</span><span>${blurb(h)}</span><span class="rst ${state(h)}">${{ new: 'Новая', due: 'Пора повторить', known: 'Выучена', wait: 'Скоро повтор' }[state(h)]}</span><button class="btn" data-rp="${k}">Тренировать</button></span></div>`).join('')}</div></section>`;
+}
+const rich0 = s => H.rich(C.fig(s));
+export function bind(root) {
+  const list = holes().slice(0, 6);
+  root.querySelectorAll('.rph').forEach((el, k) => { const h = list[k]; H.mini(el.firstChild, h.fen, h.side, h.last, [H.arrow(h.usual.lan, 'foe')]); });
+  root.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => train(list[+b.dataset.rp]));
+  const r = root.querySelector('#rprep'); if (r) r.onclick = () => { const d = due(); train(d[0], d.slice(1)); };
+}
+
+// ---------- тренировка: найди ход сильнее своего ----------
+const $ = s => H.main.querySelector(s);
+const live = t0 => t === t0 && H.view() === 'openings' && H.main.contains(t0.el);
+export function train(h, queue = []) {
+  const { ico, cs, plural, esc } = H, t0 = t = { h, queue, tried: false };
+  H.main.innerHTML = `<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl"><button id="back" class="bk">${ico('prev')}Все дебюты</button><span class="sp"></span><span>Мой репертуар</span></div>
+  <div class="slab tall" id="coach" aria-live="polite"></div>
+  <div class="task"><div class="row"><b>${cs(h.side)} Ход ${h.side === 'w' ? 'белых' : 'чёрных'}</b><span class="mut">${esc(plural(h.games, 'партия', 'партии', 'партий'))}${queue.length ? `, ещё ${queue.length}` : ''}</span></div><p class="opm">${rich0(h.line || 'Начальная позиция')}</p></div>
+  <div class="acts" id="acts"></div></section></div>`;
+  t0.el = $('#board');
+  $('#back').onclick = () => { demo++; t = null; H.back(); };
+  t0.cg = H.makeBoard(t0.el, (a, b) => move(t0, a, b));
+  ask(t0);
+}
+const reset = t0 => H.setBoard(t0.cg, t0.h.fen, { last: t0.h.last, orient: H.col(t0.h.side) });
+function ask(t0) {
+  const h = t0.h;
+  H.slab({ inv: true, big: `<s>${rich0(h.usual.san)}</s>`, label: 'Найди ход сильнее', text: `<p>Так ты играл ${h.usual.n > 1 ? H.plural(h.usual.n, 'раз', 'раза', 'раз') : 'в партии'} и терял в среднем ${Math.round(h.avg)}% шансов на победу.</p>` });
+  $('#acts').innerHTML = '<button id="hint">Подсказка</button><button id="show">Показать ход</button>';
+  $('#hint').onclick = () => { t0.tried = true; t0.cg.setAutoShapes([{ orig: h.best.slice(0, 2), brush: 'best' }]); };
+  $('#show').onclick = () => { t0.tried = true; end(t0, false); };
+  reset(t0);
+}
+async function move(t0, from, to) {
+  const h = t0.h, u = await H.promo(h.fen, from, to);
+  if (!live(t0)) return;
+  if (!u) return reset(t0);
+  if (u.lan === h.best) return end(t0, true, u);
+  const was = h.moves.find(x => x.lan === u.lan), g = was && H.db().games.find(x => x.id === was.g);
+  if (g?.an) return refute(t0, u, g.an.ev[was.i + 1]?.lines?.[0], 'blunder', 'Так ты и играл');
+  H.slab({ big: rich0(u.san), label: 'Проверяю' }); H.setBoard(t0.cg, u.after, { last: u.lan, orient: H.col(h.side), movable: false });
+  const ch = new Chess(u.after);
+  let ev = C.terminal(ch);
+  if (!ev) { const r = await H.engine.search({ pos: 'fen ' + u.after, turn: ch.turn(), movetime: 900, live: true, multipv: 1 }).promise; if (!live(t0)) return; if (!r?.length) return ask(t0); ev = r[0]; }
+  const loss = C.winFor(h.ev, h.side) - C.winFor(ev, h.side);
+  if (loss < 5) return end(t0, true, u);
+  refute(t0, u, ev, loss < 10 ? 'inaccuracy' : 'mistake', 'Не то');
+}
+// Неверный ход: соперник отвечает прямо на доске.
+function refute(t0, u, ev, cls, label) {
+  t0.tried = true;
+  const { rich, setBoard, arrow, badgeShape, sleep } = H, orient = H.col(t0.h.side);
+  const line = ev?.pv ? C.punish(u.after, ev.pv, ev.mate != null ? 9 : 5) : [];
+  const seq = line.map((x, i) => `<span class="${i % 2 ? '' : 'foe'}">${rich(C.numbered(i ? line[i - 1].fen : u.after, [x.san]).replace(i ? /^\d+… / : /^$/, ''))}</span>`).join('');
+  H.slab({ cls, big: rich0(u.san), label, text: line.length ? `<p>Вот что сделает соперник:</p><div class="seq">${seq}</div>` : '' });
+  $('#acts').innerHTML = `${line.length ? '<button id="again">Показать ещё раз</button>' : ''}<button class="pri" id="retry">Попробовать снова</button>`;
+  const show = async () => {
+    const id = ++demo, ok = () => demo === id && live(t0), marks = H.main.querySelectorAll('.seq span');
+    marks.forEach(s => s.classList.remove('on'));
+    setBoard(t0.cg, u.after, { last: u.lan, orient, movable: false, cls, shapes: [badgeShape(u.to, cls)] });
+    for (const [i, x] of line.entries()) {
+      await sleep(i ? 450 : 700); if (!ok()) return;
+      if (i % 2 === 0) { t0.cg.setAutoShapes([arrow(x.uci, 'foe')]); await sleep(650); if (!ok()) return; }
+      setBoard(t0.cg, x.fen, { last: x.uci, orient, movable: false, cls: i % 2 ? undefined : 'blunder' });
+      marks[i]?.classList.add('on');
+    }
+  };
+  if ($('#again')) $('#again').onclick = show;
+  $('#retry').onclick = () => { demo++; ask(t0); };
+  $('#retry').focus({ focusVisible: false });
+  show();
+}
+function end(t0, ok, mv) {
+  const h = t0.h, db = H.db(), key = KEY(h), s = db.srs[key] || { box: 0 }, clean = ok && !t0.tried, { INTERVAL, DAY, plural } = H;
+  const box = clean ? Math.min(5, s.box + 1) : 0;
+  db.srs[key] = { box, due: Date.now() + (clean ? INTERVAL[box] * DAY : 6e5) }; H.save(); H.jobLabel();
+  const orient = H.col(h.side), sans = C.numbered(h.fen, C.pvSans(h.fen, h.pv, 6));
+  if (mv) H.setBoard(t0.cg, mv.after, { last: mv.lan, orient, movable: false, shapes: [H.badgeShape(mv.to, mv.lan === h.best ? 'best' : 'excellent')] });
+  else H.setBoard(t0.cg, h.fen, { last: h.last, orient, movable: false, shapes: [H.arrow(h.best)] });
+  H.slab({ cls: ok ? 'win' : undefined, big: rich0(mv ? mv.san : h.bestSan), label: ok ? 'Верно!' : 'Здесь сильнее', text: `<p>${H.rich(sans)}</p><p class="tipx">${clean ? 'Повторим через ' + plural(INTERVAL[box], 'день', 'дня', 'дней') + '.' : 'Повторим через 10 минут.'}</p>` });
+  const nx = t0.queue[0], g = H.db().games.find(x => x.id === h.usual.g);
+  $('#acts').innerHTML = `${g ? '<button id="og">Открыть партию</button>' : ''}<button class="pri" id="nx">${nx ? 'Следующая позиция' : 'К дебютам'}</button>`;
+  if (g) $('#og').onclick = () => { t = null; H.openGame(g, h.usual.i + 1); };
+  $('#nx').onclick = () => { if (nx) train(nx, t0.queue.slice(1)); else { t = null; H.back(); } };
+  $('#nx').focus({ focusVisible: false });
+}

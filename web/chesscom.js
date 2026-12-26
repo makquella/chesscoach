@@ -13,22 +13,34 @@ const pad = n => String(n).padStart(2, '0');
 export const dayKey = d => `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
 
 export const cc = { nick: '', months: [], month: null, day: null, cache: {}, error: '', loading: false };
-let gen = 0;
+// Партии из других источников (Lichess): extra[источник][месяц][день] = [...]. Подмешиваются в тот же календарь.
+export const extra = {};
+let gen = 0, arch = [], raw = {}; // месяцы и дни самого chess.com
+const allMonths = () => [...new Set([...arch, ...Object.values(extra).flatMap(Object.keys)])].sort();
+const extraOnly = m => !arch.includes(m) && Object.values(extra).some(x => x[m]);
+function mix(m) {
+  const days = {};
+  for (const [k, l] of Object.entries(raw[m] || {})) days[k] = [...l];
+  for (const x of Object.values(extra)) for (const [k, l] of Object.entries(x[m] || {})) (days[k] ||= []).push(...l);
+  for (const l of Object.values(days)) l.sort((a, b) => b.t - a.t);
+  return days;
+}
 export async function connect(nick, onChange) {
-  const my = ++gen;
-  Object.assign(cc, { nick, months: [], month: null, day: null, cache: {}, error: '', loading: !!nick }); onChange();
-  if (!nick) return;
+  const my = ++gen; arch = []; raw = {};
+  Object.assign(cc, { nick, months: allMonths(), month: null, day: null, cache: {}, error: '', loading: !!nick }); onChange();
+  if (!nick) { if (cc.months.length) await openMonth(cc.months.at(-1), onChange); return; }
   try {
     const a = await get(nick + '/games/archives');
     if (my !== gen) return;
-    cc.months = a.archives.map(u => u.split('/').slice(-2).join('/'));
+    arch = a.archives.map(u => u.split('/').slice(-2).join('/')); cc.months = allMonths();
     cc.loading = false;
     if (cc.months.length) await openMonth(cc.months.at(-1), onChange); else onChange();
   } catch (e) { if (my === gen) { cc.error = e.message; cc.loading = false; onChange(); } }
 }
 export async function openMonth(m, onChange, { force = false, keepDay = false } = {}) {
   const my = gen; cc.month = m; cc.error = ''; if (!keepDay) cc.day = null;
-  if (!cc.cache[m] || force) {
+  if ((!cc.cache[m] || force) && (!cc.nick || extraOnly(m))) cc.cache[m] = mix(m);
+  else if (!cc.cache[m] || force) {
     cc.loading = !cc.cache[m]; onChange();
     try {
       const r = await get(`${cc.nick}/games/${m}`);
@@ -43,7 +55,7 @@ export async function openMonth(m, onChange, { force = false, keepDay = false } 
           res: me.result === 'win' ? 'Победа' : op.result === 'win' ? 'Поражение' : 'Ничья', url: g.url,
         });
       }
-      cc.cache[m] = days;
+      raw[m] = days; cc.cache[m] = mix(m);
     } catch (e) { if (my === gen) { cc.error = e.message; cc.loading = false; onChange(); } return; }
     if (cc.month === m) cc.loading = false;
   }
@@ -57,13 +69,26 @@ export async function refresh(onChange) {
   if (cc.error || !cc.months.length) return connect(cc.nick, onChange);
   const d = new Date(), now = `${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}`;
   const my = gen;
-  try { const a = await get(cc.nick + '/games/archives'); if (my !== gen) return; cc.months = a.archives.map(u => u.split('/').slice(-2).join('/')); } catch { return; }
+  try { const a = await get(cc.nick + '/games/archives'); if (my !== gen) return; arch = a.archives.map(u => u.split('/').slice(-2).join('/')); cc.months = allMonths(); } catch { return; }
   if (cc.month === now || cc.month === cc.months.at(-1)) await openMonth(cc.month, onChange, { force: true, keepDay: true });
-  else delete cc.cache[now];
+  else { delete cc.cache[now]; delete raw[now]; }
+  onChange();
+}
+// Другой источник обновил extra: пересобираем загруженные месяцы. Если смотрели последний месяц, а появился новый, переходим на него.
+export function remix(onChange) {
+  const last = cc.months.at(-1); cc.months = allMonths();
+  for (const m of Object.keys(cc.cache)) cc.cache[m] = mix(m);
+  if (cc.loading || cc.error) return onChange();
+  const m = !cc.month || cc.month === last || !cc.months.includes(cc.month) ? cc.months.at(-1) : cc.month;
+  if (!m) { cc.month = cc.day = null; return onChange(); }
+  if (m !== cc.month) return openMonth(m, onChange);
+  if (!cc.cache[m]) return openMonth(m, onChange, { keepDay: true });
+  if (!cc.day || !cc.cache[m][cc.day]) cc.day = Object.keys(cc.cache[m]).sort().at(-1) || null;
   onChange();
 }
 export const KIND = { bullet: 'Пуля', blitz: 'Блиц', rapid: 'Рапид', daily: 'По переписке' };
 export function tcText(tc) {
+  if (!tc || tc === '-') return '';
   if (tc.includes('/')) return Math.round(tc.split('/')[1] / 86400) + ' дн. на ход';
   const [b, i] = tc.split('+'); return (b >= 60 ? +(b / 60).toFixed(1) + (i ? '' : ' мин') : b + ' с') + (i ? '+' + i : '');
 }

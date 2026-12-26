@@ -161,8 +161,8 @@ class MainForm : Form
         if (uri.StartsWith(Origin)) body = Program.Res("web/" + new Uri(uri).AbsolutePath.TrimStart('/'));
         if (body == null) return env.CreateWebResourceResponse(null, 404, "Not Found", "");
         string ext = Path.GetExtension(new Uri(uri).AbsolutePath);
-        string mime = ext == ".js" ? "text/javascript" : ext == ".css" ? "text/css" : ext == ".json" ? "application/json" : ext == ".html" ? "text/html" : ext == ".svg" ? "image/svg+xml" : ext == ".woff2" ? "font/woff2" : ext == ".ogg" ? "audio/ogg" : "text/plain";
-        bool binary = ext == ".woff2" || ext == ".ogg";
+        string mime = ext == ".js" ? "text/javascript" : ext == ".css" ? "text/css" : ext == ".json" ? "application/json" : ext == ".html" ? "text/html" : ext == ".svg" ? "image/svg+xml" : ext == ".woff2" ? "font/woff2" : ext == ".ogg" ? "audio/ogg" : ext == ".wasm" ? "application/wasm" : ext == ".webmanifest" ? "application/manifest+json" : ext == ".png" ? "image/png" : "text/plain";
+        bool binary = ext == ".woff2" || ext == ".ogg" || ext == ".wasm" || ext == ".png";
         return env.CreateWebResourceResponse(body, 200, "OK", "Content-Type: " + mime + (binary ? "" : "; charset=utf-8") + "\r\nCache-Control: no-store\r\n" +
             "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'");
     }
@@ -207,12 +207,13 @@ class MainForm : Form
             else if (cmd == "maiauci") Write("maia", arg);
             else if (cmd == "theme") SetTheme(arg);
             else if (cmd == "cc") FetchChessCom(arg);
+            else if (cmd == "li") FetchLichess(arg);
             else if (cmd == "save") { SaveData(arg); Send("saved"); }
         }
         catch (Exception ex) { Send((cmd == "save" ? "savefail " : cmd.StartsWith("maia") ? "maiaexit " : "enginefail ") + ex.Message); }
     }
 
-    // Единственное обращение в интернет: открытый API chess.com, только чтение и только по нику игрока.
+    // Обращения в интернет: открытые API chess.com и Lichess, только чтение и только по нику игрока.
     static readonly HttpClient http = MakeHttp();
     static HttpClient MakeHttp()
     {
@@ -232,6 +233,29 @@ class MainForm : Form
         }
         catch (Exception ex) { reply = "0 " + ex.Message; }
         if (!IsDisposed) Send("cc " + id + " " + reply);
+    }
+
+    // Lichess: выгрузка партий игрока в NDJSON. Пропускаем только ник и нужные параметры.
+    static readonly Regex liParam = new Regex("^(since|until|max)=\\d{1,15}\\z|^perfType=[A-Za-z,]{1,80}\\z|^(pgnInJson|clocks|opening)=(true|false)\\z|^evals=false\\z");
+    async void FetchLichess(string arg)
+    {
+        string id = arg.Substring(0, arg.IndexOf(' ')), path = arg.Substring(id.Length + 1), reply;
+        try
+        {
+            int q = path.IndexOf('?');
+            string nick = q < 0 ? path : path.Substring(0, q), query = q < 0 ? "" : path.Substring(q + 1);
+            if (!Regex.IsMatch(nick, "^[A-Za-z0-9_-]{2,30}\\z")) throw new ArgumentException("неверный ник");
+            foreach (string p in query.Split(new[] { '&' }, StringSplitOptions.RemoveEmptyEntries))
+                if (!liParam.IsMatch(p)) throw new ArgumentException("неверный параметр запроса");
+            using (var req = new HttpRequestMessage(HttpMethod.Get, "https://lichess.org/api/games/user/" + nick + (query.Length > 0 ? "?" + query : "")))
+            {
+                req.Headers.Accept.ParseAdd("application/x-ndjson");
+                using (HttpResponseMessage r = await http.SendAsync(req))
+                    reply = (int)r.StatusCode + " " + (r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync() : "");
+            }
+        }
+        catch (Exception ex) { reply = "0 " + ex.Message; }
+        if (!IsDisposed) Send("li " + id + " " + reply);
     }
 
     static bool LooksComplete(string s) { s = s.Trim(); return s.StartsWith("{") && s.EndsWith("}"); }
