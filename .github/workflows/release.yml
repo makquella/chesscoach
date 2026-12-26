@@ -1,0 +1,38 @@
+# Сборка ChessCoach.exe на Windows и релиз на GitHub.
+# Запуск: отправь тег вида v1.2.0 (git tag v1.2.0 && git push origin v1.2.0)
+# или нажми Run workflow во вкладке Actions и впиши тег.
+name: Релиз
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Тег релиза, например v1.2.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Сборка exe
+        shell: powershell
+        run: ./build.ps1 -Out "$env:GITHUB_WORKSPACE\out\ChessCoach.exe"
+
+      - name: Релиз
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: ChessCoach ${{ github.event.inputs.tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: out/ChessCoach.exe
+          body: |
+            Скачай ChessCoach.exe, положи куда удобно и запусти. Установка не нужна, данные хранятся в папке ChessCoach твоего профиля Windows.
+            Нужен Windows 10 или 11 (WebView2 уже есть в системе).
