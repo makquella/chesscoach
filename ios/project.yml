@@ -1,0 +1,45 @@
+# Проект Xcode для приложения ChessCoach на iPhone. Собирается XcodeGen: xcodegen generate --spec ios/project.yml
+# Приложение — оболочка WKWebView вокруг той же веб-версии из web/, которая кладётся внутрь приложения.
+name: ChessCoach
+options:
+  bundleIdPrefix: com.makquella
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+targets:
+  ChessCoach:
+    type: application
+    platform: iOS
+    sources:
+      - path: ChessCoach
+      - path: ../web
+        name: web
+        type: folder
+        buildPhase: resources
+    info:
+      path: ChessCoach/Info.plist
+      properties:
+        CFBundleDisplayName: ChessCoach
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.makquella.chesscoach
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleDefault

@@ -1,0 +1,58 @@
+# Сборка приложения ChessCoach для iPhone на облачном Mac.
+# На выходе ChessCoach.ipa без подписи: её подписывает и ставит на телефон Sideloadly с обычным Apple ID
+# (инструкция в docs/ios-install.md). В пулл-реквестах .ipa лежит в артефактах запуска,
+# после слияния в main — в релизе ios-latest.
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', 'web/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['ios/**', 'web/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: XcodeGen
+        run: brew install xcodegen && xcodegen generate --spec ios/project.yml
+
+      - name: Сборка
+        run: |
+          xcodebuild -project ios/ChessCoach.xcodeproj -scheme ChessCoach -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} build
+
+      - name: Упаковка .ipa
+        run: |
+          app=build/Build/Products/Release-iphoneos/ChessCoach.app
+          test -f "$app/web/index.html" && test -f "$app/web/sf/stockfish-19-lite-single.wasm"
+          mkdir -p out/Payload && cp -R "$app" out/Payload/
+          (cd out && zip -qry ChessCoach.ipa Payload)
+          ls -lh out/ChessCoach.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChessCoach-ipa
+          path: out/ChessCoach.ipa
+
+      - name: Релиз ios-latest
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios-latest >/dev/null 2>&1 || gh release create ios-latest --title "ChessCoach для iPhone" --latest=false \
+            --notes "ChessCoach.ipa для установки через Sideloadly. Пошаговая инструкция: docs/ios-install.md в репозитории."
+          gh release upload ios-latest out/ChessCoach.ipa --clobber

@@ -5,3 +5,8 @@ dist/
 obj/
 node_modules/
 _site/
+
+# iPhone: проект Xcode и Info.plist генерирует XcodeGen
+ios/*.xcodeproj/
+ios/ChessCoach/Info.plist
+build/
