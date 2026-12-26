@@ -40,8 +40,17 @@ export function motif(fen, uci) {
   let m; try { m = ch.move(uciMove(uci)); } catch { return null; }
   const me = m.color, foe = other(me), type = m.promotion || m.piece, base = { m, san: fig(m.san) };
   if (ch.isCheckmate()) return { ...base, kind: 'mate', ...matePattern(ch, m) };
+  const all = men(ch), foes = all.filter(p => p.color === foe), foeK = foes.find(p => p.type === 'k');
+  // Двойной и вскрытый шах работают даже на битом поле — проверяем до see().
+  if (ch.inCheck() && foeK) {
+    const chks = ch.attackers(foeK.square, me);
+    if (chks.length >= 2) return { ...base, kind: 'doubleCheck', by: chks.map(sq => ({ ...ch.get(sq), square: sq })) };
+    if (chks.length === 1 && chks[0] !== m.to) {
+      const s = ch.get(chks[0]);
+      if (s && rays(s.type).length) return { ...base, kind: 'disc', by: { ...s, square: chks[0] }, target: foeK, check: true };
+    }
+  }
   if (see(ch, m.to) > 0) return null; // фигуру съедят или разменяют: приёма нет
-  const all = men(ch), foes = all.filter(p => p.color === foe);
   const hits = sq => foes.filter(p => ch.attackers(p.square, me).includes(sq));
   const target = (p, by) => p.type === 'k' || VAL[p.type] > VAL[by] || (VAL[p.type] >= 3 && !ch.attackers(p.square, foe).length);
   const two = hits(m.to).filter(p => target(p, type)).sort((a, b) => (b.type === 'k') - (a.type === 'k') || VAL[b.type] - VAL[a.type]);
@@ -64,6 +73,12 @@ export function motif(fen, uci) {
     const exits = ch.moves({ square: p.square, verbose: true });
     const safe = exits.some(x => { ch.move(x); const loss = see(ch, x.to) - gainOf(x); ch.undo(); return loss < 2; });
     if (!safe) return { ...base, kind: 'trap', target: p };
+  }
+  // Перегрузка защитника: одна фигура соперника единственная держит сразу две наши цели.
+  for (const d of foes) {
+    if (d.type === 'k' || d.type === 'p') continue;
+    const guarded = foes.filter(t => t.square !== d.square && VAL[t.type] >= 3 && ch.attackers(t.square, foe).length === 1 && ch.attackers(t.square, foe)[0] === d.square && ch.attackers(t.square, me).length > 0);
+    if (guarded.length >= 2 && guarded.some(t => ch.attackers(t.square, me).includes(m.to))) return { ...base, kind: 'overload', defender: d, targets: guarded };
   }
   return null;
 }
@@ -94,7 +109,9 @@ function told(k, s) {
   const R = k.san;
   switch (k.kind) {
     case 'fork': return pick(s, `Соперник ставит вилку: ${R}, под ударом ${list(NOM, k.targets)}.`, `${R} — двойной удар. Атакованы ${list(NOM, k.targets)}, спасти всё нельзя.`, `После ${R} одна фигура бьёт сразу несколько целей: ${list(NOM, k.targets)}.`);
-    case 'disc': return pick(s, `Вскрытое нападение: ${R} освобождает дорогу, и ${at(NOM, k.by)} бьёт ${at(ACC, k.target)}.`, `${R} открывает линию ${DAT[k.by.type]}, под ударом ${at(NOM, k.target)}.`);
+    case 'doubleCheck': return `Двойной шах: ${R}, от которого можно только уйти королём.`;
+    case 'disc': return k.check ? `Вскрытый шах: ${R} освобождает линию, и ${at(NOM, k.by)} даёт шах королю.` : pick(s, `Вскрытое нападение: ${R} освобождает дорогу, и ${at(NOM, k.by)} бьёт ${at(ACC, k.target)}.`, `${R} открывает линию ${DAT[k.by.type]}, под ударом ${at(NOM, k.target)}.`);
+    case 'overload': return `Перегрузка: после ${R} ${at(NOM, k.defender)} вынужден${'pr'.includes(k.defender.type) ? 'а' : ''} защищать сразу ${list(ACC, k.targets)}.`;
     case 'pin': return pick(s, `Связка: после ${R} ${at(NOM, k.front)} не может отойти, ${behind(k.front.type)} ${NOM[k.back.type]}.`, `${R} связывает ${at(ACC, k.front)}: ${behind(k.front.type)} стоит ${NOM[k.back.type]}.`);
     case 'skewer': return pick(s, `Сквозной удар: ${R}, ${NOM[k.front.type]} уходит, и открывается ${at(NOM, k.back)}.`, `${R} бьёт насквозь: ${NOM[k.front.type]} отойдёт, а ${at(NOM, k.back)} останется под боем.`);
     case 'trap': return pick(s, `${R} ловит ${at(ACC, k.target)}: безопасных полей больше нет.`, `После ${R} ${at(DAT, k.target)} некуда уйти.`);
@@ -116,7 +133,9 @@ function missedTold(k, s) {
   const R = k.san;
   switch (k.kind) {
     case 'fork': return pick(s, `Была вилка: ${R} нападает на ${list(ACC, k.targets)}.`, `${R} било сразу по двум целям: ${list(NOM, k.targets)}.`);
-    case 'disc': return `Было вскрытое нападение: ${R}, и ${at(NOM, k.by)} бьёт ${at(ACC, k.target)}.`;
+    case 'doubleCheck': return `Был двойной шах ${R}: королю пришлось бы отступать.`;
+    case 'disc': return k.check ? `Был вскрытый шах: ${R} открывает шах от ${GEN[k.by.type]} на ${k.by.square}.` : `Было вскрытое нападение: ${R}, и ${at(NOM, k.by)} бьёт ${at(ACC, k.target)}.`;
+    case 'overload': return `Была перегрузка: ${R} заставляло ${at(ACC, k.defender)} разрываться между ${list(INS, k.targets)}.`;
     case 'pin': return `Была связка: ${R}, и ${at(NOM, k.front)} не может уйти, ${behind(k.front.type)} ${NOM[k.back.type]}.`;
     case 'skewer': return `Был сквозной удар ${R}: ${NOM[k.front.type]} уходит, и падает ${at(NOM, k.back)}.`;
     case 'trap': return `${R} ловило ${at(ACC, k.target)}: уйти некуда.`;
@@ -142,7 +161,7 @@ export function idea(fen, uci, phase) {
   if (m.san.startsWith('O-O')) return 'прячет короля и вводит в игру ладью';
   if (m.captured && VAL[m.captured] >= 3 && gainOf(m) - see(ch, m.to) >= 2) return `забирает ${ACC[m.captured]} на ${m.to}${ch.inCheck() ? ' с шахом' : ''}`;
   if (k?.kind === 'mate') return 'ставит мат';
-  if (k) return { fork: () => `нападает сразу на ${list(ACC, k.targets)}`, disc: () => `вскрывает нападение на ${at(ACC, k.target)}`, pin: () => `связывает ${at(ACC, k.front)}`, skewer: () => `бьёт насквозь по ${NOM[k.back.type] === 'ферзь' ? 'ферзю' : DAT[k.back.type]} на ${k.back.square}`, trap: () => `ловит ${at(ACC, k.target)}` }[k.kind]();
+  if (k) return { fork: () => `нападает сразу на ${list(ACC, k.targets)}`, doubleCheck: () => 'объявляет двойной шах', disc: () => k.check ? `вскрывает шах от ${GEN[k.by.type]} на ${k.by.square}` : `вскрывает нападение на ${at(ACC, k.target)}`, overload: () => `перегружает ${at(ACC, k.defender)}`, pin: () => `связывает ${at(ACC, k.front)}`, skewer: () => `бьёт насквозь по ${NOM[k.back.type] === 'ферзь' ? 'ферзю' : DAT[k.back.type]} на ${k.back.square}`, trap: () => `ловит ${at(ACC, k.target)}` }[k.kind]();
   if (m.captured && gainOf(m) - see(ch, m.to) >= 1) return `забирает ${ACC[m.captured]} на ${m.to}`;
   if (m.captured) return `разменивает ${ACC[m.captured]} на ${m.to}`;
   const hot = p => p.color === me && VAL[p.type] >= 3 && was.attackers(p.square, foe).some(a => VAL[was.get(a).type] < VAL[p.type]) || (p.color === me && VAL[p.type] >= 3 && was.attackers(p.square, foe).length && !was.attackers(p.square, me).length);
@@ -176,7 +195,7 @@ function quietReason(mvs, i, phase, bestUci, s) {
 
 export const THEMES = {
   hung:    { name: 'Подставленные фигуры', tips: ['Перед каждым ходом задавай один вопрос: «Что соперник сможет взять после этого хода?»', 'Поставил фигуру — посмотри на неё глазами соперника: кто её бьёт и кто защищает.', 'Считай защитников и нападающих на поле, куда идёшь. Защитников должно быть не меньше.'] },
-  guard:   { name: 'Снятая защита', tips: ['Прежде чем увести фигуру, проверь, что она сейчас защищает.', 'Если фигура держит сразу две цели, уводить её опаснее всего: сначала разгрузи.'] },
+  guard:   { name: 'Снятая защита', tips: ['Прежде чем увести фигуру, проверь, что она сейчас защищает.', 'Если фигура держит сразу две цели, она перегружена: уводить её опаснее всего, сначала разгрузи.'] },
   ignored: { name: 'Незамеченная угроза', tips: ['После хода соперника спроси себя: «Зачем он так пошёл?» Чаще всего это угроза.', 'Начинай обдумывание не со своего плана, а с того, что грозит прямо сейчас.'] },
   fork:    { name: 'Пропущенные вилки', tips: ['Смотри, какие поля доступны коню соперника за один прыжок, особенно рядом с королём и ферзём.', 'Две незащищённые фигуры — приглашение к вилке. Держи их под защитой.', 'Король и ферзь на полях одного цвета — любимая цель коня.'] },
   pin:     { name: 'Связки и сквозные удары', tips: ['Не ставь ценную фигуру на одну линию с королём или ферзём, если там может появиться слон или ладья.', 'Связанная фигура не защитник: проверяй, что она на самом деле может ходить.'] },
@@ -193,7 +212,7 @@ export const THEMES = {
 };
 export const tip = (k, seed = 0) => { const t = THEMES[k].tips; return t[seed % t.length]; };
 
-const KIND_THEME = { fork: 'fork', disc: 'disc', pin: 'pin', skewer: 'pin', trap: 'trap' };
+const KIND_THEME = { fork: 'fork', doubleCheck: 'disc', disc: 'disc', pin: 'pin', skewer: 'pin', trap: 'trap', overload: 'guard' };
 const CAUSE_THEME = { enprise: 'hung', loose: 'hung', cheap: 'hung', opened: 'guard', guard: 'guard', ignored: 'ignored' };
 
 // Полное объяснение ошибки. o: mvs, i, phase, line — наказание, best — лучшая линия, down/up — материал, mateFor, mateHad, wa, wb.

@@ -4,7 +4,7 @@ import { host, Engine } from './engine.js';
 import * as C from './core.js';
 import { cc, connect, openMonth, refresh, KIND, tcText, dayKey } from './chesscom.js';
 import { li, liConnect, liRefresh } from './lichess.js';
-import { maia, LEVELS, nearest, BROWSER } from './maia.js';
+import { maia, LEVELS, nearest, adjustRating, BROWSER } from './maia.js';
 // В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
 const FOE = BROWSER ? 'Stockfish' : 'Maia';
 import { OPENINGS } from './openings.js';
@@ -110,7 +110,10 @@ function openGame(g, at = 0) {
 function sideLevel(g, c) {
   if (c === g.hero && db.level !== 'auto') return +db.level;
   const [a, b] = c === 'w' ? [g.we, g.be] : [g.be, g.we];
-  return nearest(+a || +b || (db.level === 'auto' ? 1500 : +db.level));
+  const raw = +a || +b;
+  if (!raw) return nearest(db.level === 'auto' ? 1500 : +db.level);
+  const isCC = /chess\.com/i.test(g.url || '');
+  return nearest(adjustRating(raw, isCC));
 }
 function heroLevel() {
   if (db.level !== 'auto') return +db.level;
@@ -207,6 +210,8 @@ async function refine(g, ev) {
 // Идём с конца партии: найденное в поздних позициях остаётся в хеше движка и помогает оценить ранние.
 async function analyse(g, preset) {
   const mvs = C.replay(g), ev = running.ev, n = mvs.length, ch = new Chess(g.start);
+  let bookEnd = 0;
+  while (bookEnd < n && book[C.epd(mvs[bookEnd].after)] !== undefined) bookEnd++;
   for (const u of g.moves) ch.move(C.uciMove(u));
   for (let i = n; i >= 0; i--) {
     if (running.stop) return null;
@@ -214,17 +219,27 @@ async function analyse(g, preset) {
     running.at = i;
     if (t && (i === n || ch.isGameOver() && !ch.isThreefoldRepetition())) ev[i] = t;
     else {
-      if (view === 'review' && cur?.id === g.id && follow && !vari && ply !== i) { ply = i; update(); }
-      const job = engine.search({
-        pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: ch.turn(), movetime: PRESETS[preset][1], newGame: running.i === 0,
-      });
-      running.job = job;
-      const res = await job.promise;
-      running.job = null;
-      if (running.stop) return null;
-      if (!res?.length) throw new Error('движок не вернул оценку');
-      const { pv, depth, ...score } = res[0];
-      ev[i] = { ...score, lines: res, only: ch.moves().length === 1 };
+      const only = ch.moves().length === 1;
+      const next = ev[i + 1];
+      if (only && i < n && next?.cp != null) {
+        const pv = [mvs[i].lan, ...(next.lines?.[0]?.pv || [])];
+        ev[i] = { cp: next.cp, lines: [{ cp: next.cp, depth: next.lines?.[0]?.depth || 1, pv }], only: true };
+      } else {
+        if (view === 'review' && cur?.id === g.id && follow && !vari && ply !== i) { ply = i; update(); }
+        const inBook = i < bookEnd - 1;
+        const mt = only ? Math.min(150, PRESETS[preset][1]) : inBook ? Math.min(120, PRESETS[preset][1]) : PRESETS[preset][1];
+        const mpv = (only || inBook) ? 1 : 3;
+        const job = engine.search({
+          pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: ch.turn(), movetime: mt, multipv: mpv, newGame: running.i === 0,
+        });
+        running.job = job;
+        const res = await job.promise;
+        running.job = null;
+        if (running.stop) return null;
+        if (!res?.length) throw new Error('движок не вернул оценку');
+        const { pv, depth, ...score } = res[0];
+        ev[i] = { ...score, lines: res, only };
+      }
     }
     ch.undo();
     running.i = n - i + 1; jobLabel();
@@ -440,9 +455,11 @@ function drawCounts(el) {
   const an = cur.an, mvs = C.replay(cur), n = { w: {}, b: {} };
   an.notes.forEach((x, i) => { (n[mvs[i].color][x.cls] ||= []).push(i + 1); });
   const cell = (c, k) => n[c][k] ? `<button data-j="${n[c][k][0]}" title="Перейти к первому">${n[c][k].length}</button>` : '<em>0</em>';
-  const keys = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'], hd = `<div class="ct hd"><span></span><span></span>${cs('w')}${cs('b')}</div>`;
+  const hasForced = !!(n.w.forced || n.b.forced);
+  const left = ['brilliant', 'great', 'best', 'excellent', 'good', ...(hasForced ? ['forced'] : [])];
+  const right = ['book', 'inaccuracy', 'mistake', 'miss', 'blunder'], hd = `<div class="ct hd"><span></span><span></span>${cs('w')}${cs('b')}</div>`;
   const row = k => `<div class="ct">${chip(k)}<span>${C.CLS[k].many}</span>${cell('w', k)}${cell('b', k)}</div>`;
-  el.innerHTML = `<div class="cnt"><div>${hd}${keys.slice(0, 5).map(row).join('')}</div><div>${hd}${keys.slice(5).map(row).join('')}</div></div>`;
+  el.innerHTML = `<div class="cnt"><div>${hd}${left.map(row).join('')}</div><div>${hd}${right.map(row).join('')}</div></div>`;
   el.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { ply = +b.dataset.j; update(); });
 }
 function drawCoach(note, m) {
@@ -1470,13 +1487,14 @@ async function maiaMove(P) {
   let r = Math.random() * c.reduce((s, x) => s + x[1], 0); const u = (c.find(x => (r -= x[1]) <= 0) || c[0])[0];
   played(P, u); if (view === 'play') drawPlay();
 }
-// Веб-версия: Maia нет, играет Stockfish. Берёт один из пяти лучших ходов: чем ниже уровень, тем охотнее не самый сильный.
+// Веб-версия: Maia нет, играет Stockfish с калиброванной силой (UCI_Elo для 1320+, Skill Level ниже).
 // Ответ в том же виде, что у Maia: [[ход, вес], …].
 async function weakMove(pos, level) {
-  const me = playPos().turn();
-  const r = await engine.search({ pos, turn: me, movetime: 250, multipv: 5, live: true }).promise; // вперёд очереди фонового разбора
+  const me = playPos().turn(), mpv = level >= 1320 ? 1 : 3;
+  const r = await engine.search({ pos, turn: me, movetime: 300, multipv: mpv, elo: level, live: true }).promise; // вперёд очереди фонового разбора
   if (!r?.length) return null;
-  const best = C.winFor(r[0], me), t = 2 + (1900 - level) / 60; // «температура» в процентах шансов
+  if (mpv === 1) return r[0].pv?.[0] ? [[r[0].pv[0], 100]] : null;
+  const best = C.winFor(r[0], me), t = 4 + (1320 - level) / 40;
   return r.filter(l => l.pv?.[0]).map(l => [l.pv[0], 100 * Math.exp((C.winFor(l, me) - best) / t)]);
 }
 // Сколько Maia думает: с часами она, как человек, тратит долю остатка и ускоряется, когда времени мало.
