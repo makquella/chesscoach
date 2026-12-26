@@ -34,3 +34,117 @@ test('depth и movetime передаются вместе как цель и п�
   assert.ok(sent.includes('uci position startpos'));
   assert.ok(sent.includes('uci go depth 18 movetime 1000'));
 });
+
+// Пул: основной движок (все потоки) для живых запросов и однопоточные процессы для разбора (batch).
+const startPool = (n, errs) => {
+  const e = new Engine(m => errs?.push(m)); e.start(12, n);
+  feed('uci uciok'); feed('uci readyok');
+  for (let i = 0; i < n; i++) { feed(`uciw ${i} uciok`); feed(`uciw ${i} readyok`); }
+  return e;
+};
+
+test('пул Stockfish: основной движок на все потоки, процессы пула по одному потоку', () => {
+  sent.length = 0;
+  const e = startPool(4);
+  assert.equal(e.pool, 4);
+  assert.ok(sent.includes('uci setoption name Threads value 10'));
+  assert.ok(sent.includes('uci setoption name Hash value 256'));
+  for (let i = 0; i < 4; i++) {
+    assert.ok(sent.includes(`uciw ${i} setoption name Threads value 1`));
+    assert.ok(sent.includes(`uciw ${i} setoption name Hash value 32`));
+  }
+});
+
+test('пул Stockfish: разбор идёт в пул с потолком по узлам, порядок ответов сохраняется', async () => {
+  sent.length = 0;
+  const e = startPool(4);
+  sent.length = 0;
+  const jobs = [0, 1, 2, 3].map(() => e.search({ pos: 'startpos', turn: 'w', depth: 18, movetime: 1000, nodes: 2000000, multipv: 1, batch: true, fresh: true }).promise);
+  for (let i = 0; i < 4; i++) {
+    assert.ok(sent.includes(`uciw ${i} ucinewgame`));
+    assert.ok(sent.includes(`uciw ${i} go depth 18 nodes 2000000`));
+  }
+  assert.ok(!sent.some(s => s.startsWith('uci go')), 'основной движок разбор не берёт');
+  for (const i of [3, 2, 1, 0]) {
+    feed(`uciw ${i} info depth 18 multipv 1 score cp ${(i + 1) * 10} pv e2e4`);
+    feed(`uciw ${i} bestmove e2e4`);
+  }
+  const res = await Promise.all(jobs);
+  assert.deepEqual(res.map(r => r[0].cp), [10, 20, 30, 40]);
+});
+
+test('пул Stockfish: живые запросы идут в основной движок по времени, их отмена не трогает разбор', async () => {
+  sent.length = 0;
+  const e = startPool(2);
+  sent.length = 0;
+  const bg = e.search({ pos: 'startpos', turn: 'w', depth: 18, nodes: 1000, movetime: 500, multipv: 1, batch: true }).promise;
+  const lv = e.search({ pos: 'startpos', turn: 'w', movetime: 500, multipv: 1, live: true }).promise;
+  assert.ok(sent.includes('uci go movetime 500'));
+  e.cancelLive();
+  assert.equal(await lv, null);
+  assert.ok(sent.includes('uci stop'));
+  assert.ok(!sent.some(s => /^uciw \d stop/.test(s)));
+  feed('uciw 0 info depth 12 multipv 1 score cp 42 pv e2e4');
+  feed('uciw 0 bestmove e2e4');
+  assert.equal((await bg)[0].cp, 42);
+});
+
+test('пул Stockfish: при падении процесса пула задача переходит к другому', async () => {
+  sent.length = 0;
+  const errs = [];
+  const e = startPool(2, errs);
+  const p1 = e.search({ pos: 'startpos', turn: 'w', depth: 18, nodes: 1000, multipv: 1, batch: true }).promise;
+  const p2 = e.search({ pos: 'startpos', turn: 'w', depth: 18, nodes: 1000, multipv: 1, batch: true }).promise;
+  feed('uciw 1 info depth 10 multipv 1 score cp 15 pv d2d4');
+  feed('uciw 1 bestmove d2d4');
+  feed('exitw 0 crash');
+  feed('uciw 1 info depth 12 multipv 1 score cp 33 pv e2e4');
+  feed('uciw 1 bestmove e2e4');
+  assert.equal((await p2)[0].cp, 15);
+  assert.equal((await p1)[0].cp, 33);
+  assert.equal(errs.length, 0);
+});
+
+test('пул Stockfish: если пул не поднимается, разбор переходит в основной движок', async () => {
+  sent.length = 0;
+  const errs = [];
+  const e = startPool(1, errs);
+  assert.equal(e.pool, 1);
+  // Один процесс пула при pool=1 не создаётся: разбор сразу в основном движке по времени.
+  const p = e.search({ pos: 'startpos', turn: 'w', depth: 18, nodes: 1000, movetime: 300, multipv: 1, batch: true }).promise;
+  assert.ok(sent.includes('uci go depth 18 movetime 300'));
+  feed('uci info depth 18 multipv 1 score cp 5 pv e2e4');
+  feed('uci bestmove e2e4');
+  assert.equal((await p)[0].cp, 5);
+  const e2 = startPool(2, errs);
+  for (let k = 0; k < 4; k++) { feed('exitw 0 x'); feed('exitw 1 x'); }
+  assert.equal(e2.pool, 1);
+  sent.length = 0;
+  const p2 = e2.search({ pos: 'startpos', turn: 'w', depth: 18, nodes: 1000, movetime: 300, multipv: 1, batch: true }).promise;
+  assert.ok(sent.includes('uci go depth 18 movetime 300'));
+  feed('uci info depth 18 multipv 1 score cp 7 pv e2e4');
+  feed('uci bestmove e2e4');
+  assert.equal((await p2)[0].cp, 7);
+  assert.equal(errs.length, 0);
+});
+
+test('пул Stockfish: позиции одного куска идут в один процесс, хеш чистится только в начале куска', async () => {
+  sent.length = 0;
+  const e = startPool(2);
+  sent.length = 0;
+  const run = lane => [0, 1].map(j => e.search({ pos: `fen lane${lane}-${j}`, turn: 'w', depth: 18, nodes: 1000, multipv: 1, batch: true, lane, fresh: j === 0 }).promise);
+  const a = run(1), b = run(0);
+  // Первые позиции кусков: кусок 1 — в процесс 1, кусок 0 — в процесс 0, оба с ucinewgame.
+  assert.ok(sent.includes('uciw 1 position fen lane1-0') && sent.includes('uciw 0 position fen lane0-0'));
+  assert.equal(sent.filter(s => s.endsWith('ucinewgame')).length, 2);
+  sent.length = 0;
+  feed('uciw 1 info depth 18 multipv 1 score cp 1 pv e2e4'); feed('uciw 1 bestmove e2e4');
+  // Освободился процесс 1: он берёт вторую позицию своего куска, а не чужого, и без сброса хеша.
+  assert.ok(sent.includes('uciw 1 position fen lane1-1'));
+  assert.ok(!sent.some(s => s.includes('lane0-1')));
+  assert.ok(!sent.some(s => s.endsWith('ucinewgame')));
+  feed('uciw 0 info depth 18 multipv 1 score cp 2 pv e2e4'); feed('uciw 0 bestmove e2e4');
+  feed('uciw 1 info depth 18 multipv 1 score cp 3 pv e2e4'); feed('uciw 1 bestmove e2e4');
+  feed('uciw 0 info depth 18 multipv 1 score cp 4 pv e2e4'); feed('uciw 0 bestmove e2e4');
+  assert.deepEqual((await Promise.all([...a, ...b])).map(r => r[0].cp), [1, 3, 2, 4]);
+});

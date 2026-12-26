@@ -34,15 +34,17 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 // Значки фигур в нотации рисуем силуэтами с доски.
 const FG = { '♔': ['k', 'король'], '♕': ['q', 'ферзь'], '♖': ['r', 'ладья'], '♗': ['b', 'слон'], '♘': ['n', 'конь'] };
 const rich = s => esc(s).replace(/([♔♕♖♗♘])(\S*)/g, (_, c, t) => `<span class="nw"><i class="fg ${FG[c][0]}" role="img" aria-label="${FG[c][1]}"></i>${t}</span>`);
-// Пресеты разбора: целевая глубина и потолок времени (мс) как предохранитель.
+// Пресеты разбора: целевая глубина и потолок. Основной движок (браузер, телефон, мало ядер) ограничен временем (ms),
+// пул однопоточных процессов в программе для Windows — числом узлов (nodes): так каждый процесс доходит до глубины
+// на любом процессоре, а результат одинаков от запуска к запуску.
 // phone — умолчание веб-версии: телефону глубокий проход слишком долгий, ошибки потом уточняются точнее (refine).
 const PRESETS = {
-  phone:  { name: 'Телефон', depth: 14, ms: 300 },
-  fast:   { name: 'Быстро',  depth: 16, ms: 400 },
-  normal: { name: 'Обычно',  depth: 18, ms: 1000 },
-  deep:   { name: 'Глубоко', depth: 22, ms: 3000 },
+  phone:  { name: 'Телефон', depth: 14, ms: 300, nodes: 400000 },
+  fast:   { name: 'Быстро',  depth: 16, ms: 400, nodes: 800000 },
+  normal: { name: 'Обычно',  depth: 18, ms: 1000, nodes: 2000000 },
+  deep:   { name: 'Глубоко', depth: 22, ms: 3000, nodes: 12000000 },
 };
-const SHALLOW_DEPTH = 12;
+const SHALLOW_DEPTH = 12, SHALLOW_NODES = 200000;
 const BOARDS = { graphite: 'Графит', wood: 'Дерево', green: 'Зелёная', blue: 'Синяя' };
 const DAY = 864e5, INTERVAL = [0, 1, 3, 7, 16, 35];
 const LOUD = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
@@ -171,7 +173,7 @@ function openGame(g, at = 0) {
   if (!g.an && running?.id !== g.id) {
     // Открытая партия важнее любого другого разбора: тот уступает место и начнётся заново после неё.
     queue = queue.filter(id => id !== g.id);
-    if (running) { running.stop = true; running.job?.cancel(); queue.unshift(running.id); }
+    if (running) { stopRunning(); queue.unshift(running.id); }
     enqueue([g.id], true);
   }
   go('review'); if (stale(g)) backfill(g);
@@ -256,6 +258,19 @@ function clearAnalysisUi() {
   uiPend = null;
   if (uiTimer) { clearTimeout(uiTimer); uiTimer = 0; }
 }
+function stopRunning() {
+  if (!running) return;
+  running.stop = true;
+  if (running.jobs) {
+    for (const j of running.jobs) j.cancel();
+    running.jobs.clear();
+  }
+}
+function trackJob(job) {
+  const run = running;
+  run?.jobs.add(job);
+  return job.promise.finally(() => run?.jobs.delete(job));
+}
 // ---------- анализ ----------
 function enqueue(ids, front) { queue = front ? [...ids, ...queue] : [...queue, ...ids.filter(i => !queue.includes(i))]; runQueue(); }
 async function runQueue() {
@@ -265,7 +280,7 @@ async function runQueue() {
     const g = byId(queue.shift());
     if (!g) continue;
     const pr = PRESETS[db.preset] || PRESETS.normal;
-    running = { id: g.id, i: 0, n: g.moves.length + 1, ev: [], at: -1, t0: Date.now(), tip: Math.floor(Math.random() * 1e3) };
+    running = { id: g.id, i: 0, n: g.moves.length + 1, ev: [], at: -1, t0: Date.now(), tip: Math.floor(Math.random() * 1e3), jobs: new Set() };
     uiLast = 0;
     jobLabel(); if (view === 'library') drawList();
     try {
@@ -275,16 +290,13 @@ async function runQueue() {
         const an = C.finish(g, ev, book), mvs = C.replay(g);
         for (const [i, n] of an.notes.entries()) if (n.sac) {
           if (running.stop) { ev = null; break; }
-          const job = engine.search({ pos: `fen ${mvs[i].after} moves ${n.sac.uci}`, turn: mvs[i].color, depth: pr.depth, movetime: pr.ms, multipv: 1 });
-          running.job = job;
-          const r = await job.promise;
-          running.job = null;
+          const r = await trackJob(engine.search({ pos: `fen ${mvs[i].after} moves ${n.sac.uci}`, turn: mvs[i].color, depth: pr.depth, movetime: pr.ms, nodes: pr.nodes, multipv: 1, batch: true, fresh: true }));
           if (running.stop) { ev = null; break; }
           if (r?.length) C.explainSac(n, mvs[i].after, r[0]);
         }
         if (ev && !running.stop) { g.an = { ...an, preset: db.preset }; lastDone = g; saveGame(g); save(); }
       }
-    } catch (e) { console.error(e); toast('Ошибка анализа: ' + e.message); }
+    } catch (e) { stopRunning(); console.error(e); toast('Ошибка анализа: ' + e.message); }
     clearAnalysisUi();
     running = null; jobLabel();
     if (view === 'library') { drawCC(); drawList(); } else if (view === 'progress' || view === 'today' || (view === 'review' && cur?.id === g.id)) render();
@@ -296,64 +308,111 @@ async function refine(g, ev) {
   const mvs = C.replay(g), ids = new Set();
   C.finish(g, ev, book).notes.forEach((q, i) => { if (['mistake', 'blunder', 'miss'].includes(q.cls)) ids.add(i).add(i + 1); });
   const todo = [...ids].filter(i => ev[i]?.lines).sort((a, b) => b - a).slice(0, 12);
-  running.fix = todo.length; running.fixed = 0;
-  for (const i of todo) {
-    if (running.stop) return false;
-    running.at = i;
+  const run = running;
+  run.fix = todo.length; run.fixed = 0;
+  const runOne = async i => {
+    if (run.stop) return;
+    run.at = i;
     scheduleAnalysisUi(g.id);
-    const job = engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms });
-    running.job = job;
-    const res = await job.promise;
-    running.job = null;
-    if (running.stop) return false;
+    const res = await trackJob(engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms, nodes: PRESETS.normal.nodes, batch: true, fresh: true }));
+    if (run.stop) return;
     if (res?.length) { const b = res[0]; ev[i] = { ...(b.mate != null ? { mate: b.mate } : { cp: b.cp }), lines: res, only: ev[i].only }; }
-    running.fixed++;
+    run.fixed++;
     scheduleAnalysisUi(g.id);
-  }
-  return true;
+  };
+  if (engine.pool > 1) await Promise.all(todo.map(runOne));
+  else for (const i of todo) { if (run.stop) return false; await runOne(i); }
+  return !run.stop;
 }
-// Идём с конца партии: найденное в поздних позициях остаётся в хеше движка и помогает оценить ранние.
+// Идём с конца партии: в пуле позиции раздаются процессам параллельно, в одном потоке — с конца к началу.
 async function analyse(g, preset) {
   const pr = PRESETS[preset] || PRESETS.normal;
   const mvs = C.replay(g), ev = running.ev, n = mvs.length, ch = new Chess(g.start);
   let bookEnd = 0;
   while (bookEnd < n && book[C.epd(mvs[bookEnd].after)] !== undefined) bookEnd++;
   for (const u of g.moves) ch.move(C.uciMove(u));
+  engine.newGame();
+  const work = [], onlyList = [];
   for (let i = n; i >= 0; i--) {
-    if (running.stop) return null;
     const t = C.terminal(ch);
-    running.at = i;
-    if (t && (i === n || ch.isGameOver() && !ch.isThreefoldRepetition())) ev[i] = t;
-    else {
+    if (t && (i === n || ch.isGameOver() && !ch.isThreefoldRepetition())) {
+      ev[i] = t;
+      running.i++;
+    } else {
       const only = ch.moves().length === 1;
-      const next = ev[i + 1];
-      if (only && i < n && next?.cp != null) {
-        const pv = [mvs[i].lan, ...(next.lines?.[0]?.pv || [])];
-        ev[i] = { cp: next.cp, lines: [{ cp: next.cp, depth: next.lines?.[0]?.depth || 1, pv }], only: true };
-      } else {
-        scheduleAnalysisUi(g.id);
+      if (only && i < n) onlyList.push({ i, turn: ch.turn() });
+      else {
         const inBook = i < bookEnd - 1;
         const shallow = only || inBook;
-        const depth = shallow ? Math.min(SHALLOW_DEPTH, pr.depth) : pr.depth;
-        const mt = only ? Math.min(150, pr.ms) : inBook ? Math.min(120, pr.ms) : pr.ms;
-        const mpv = shallow ? 1 : 3;
-        const job = engine.search({
-          pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: ch.turn(), depth, movetime: mt, multipv: mpv, newGame: running.i === 0,
+        work.push({
+          i,
+          pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''),
+          turn: ch.turn(),
+          depth: shallow ? Math.min(SHALLOW_DEPTH, pr.depth) : pr.depth,
+          mt: only ? Math.min(150, pr.ms) : inBook ? Math.min(120, pr.ms) : pr.ms,
+          nodes: shallow ? SHALLOW_NODES : pr.nodes,
+          mpv: shallow ? 1 : 3,
+          only,
         });
-        running.job = job;
-        const res = await job.promise;
-        running.job = null;
-        if (running.stop) return null;
-        if (!res?.length) throw new Error('движок не вернул оценку');
-        const { pv, depth: _depth, ...score } = res[0];
-        ev[i] = { ...score, lines: res, only };
       }
     }
     ch.undo();
-    running.i = n - i + 1;
-    scheduleAnalysisUi(g.id);
   }
-  return ev;
+  // run — этот разбор: если он прервётся ошибкой, задачи, ещё идущие в пуле, не тронут следующий.
+  const run = running;
+  const runItem = async (item, lane = null, fresh = true) => {
+    if (run.stop) return;
+    run.at = item.i;
+    scheduleAnalysisUi(g.id);
+    const res = await trackJob(engine.search({
+      pos: item.pos, turn: item.turn, depth: item.depth, movetime: item.mt, nodes: item.nodes, multipv: item.mpv, batch: true, lane, fresh,
+    }));
+    if (run.stop) return;
+    if (!res?.length) { run.stop = true; throw new Error('движок не вернул оценку'); }
+    const { pv, depth: _depth, ...score } = res[0];
+    ev[item.i] = { ...score, lines: res, only: item.only };
+    run.i++;
+    scheduleAnalysisUi(g.id);
+  };
+  // В пуле партия делится на непрерывные куски по числу процессов; каждый кусок считается подряд с конца
+  // в своём процессе, и найденное в поздних позициях остаётся в его хеше (как у одного движка).
+  const lanes = engine.pool;
+  if (lanes > 1) {
+    await Promise.all(Array.from({ length: lanes }, async (_, k) => {
+      const part = work.slice(Math.floor(k * work.length / lanes), Math.floor((k + 1) * work.length / lanes));
+      for (const [j, item] of part.entries()) { if (run.stop) return; await runItem(item, k, j === 0); }
+    }));
+  } else {
+    for (const item of work) { if (run.stop) return null; await runItem(item); }
+  }
+  if (running.stop) return null;
+  const onlySearch = [];
+  for (const { i, turn } of onlyList) {
+    const next = ev[i + 1];
+    if (next?.cp != null) {
+      const pv = [mvs[i].lan, ...(next.lines?.[0]?.pv || [])];
+      ev[i] = { cp: next.cp, lines: [{ cp: next.cp, depth: next.lines?.[0]?.depth || 1, pv }], only: true };
+      running.i++;
+      scheduleAnalysisUi(g.id);
+    } else {
+      onlySearch.push({
+        i,
+        pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''),
+        turn,
+        depth: Math.min(SHALLOW_DEPTH, pr.depth),
+        mt: Math.min(150, pr.ms),
+        nodes: SHALLOW_NODES,
+        mpv: 1,
+        only: true,
+      });
+    }
+  }
+  if (engine.pool > 1) {
+    await Promise.all(onlySearch.map(item => runItem(item)));
+  } else {
+    for (const item of onlySearch) { if (running.stop) return null; await runItem(item); }
+  }
+  return running.stop ? null : ev;
 }
 function jobLabel() {
   $('#job').textContent = running ? `Разбираю ${running.i} из ${running.n}` + (queue.length ? `, в очереди ${queue.length}` : '') : '';
@@ -698,9 +757,11 @@ const fenAt = i => i ? C.replay(cur)[i - 1].after : cur.start;
 function drawGraph() {
   const el = $('#graph'), an = cur.an, run = running?.id === cur.id ? running : null; if (!el) return;
   if (cur.free || (!an && !run)) { el.innerHTML = ''; return; }
-  const ev = an ? an.ev : run.ev, n = cur.moves.length, mvs = C.replay(cur); let k = 0; while (k <= n && !ev[k]) k++;
-  const x = i => 100 * i / n, pts = []; for (let i = k; i <= n; i++) pts.push([x(i), 100 - C.win(ev[i])]);
-  el.innerHTML = `<div class="graph" role="img" aria-label="График шансов белых по ходам"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${pts.length ? `<path style="fill:var(--gw)" d="M${x(k)} 100 ${pts.map(p => 'L' + p.join(' ')).join('')} L100 100Z"/>` : ''}<path stroke="#8d8d92" stroke-width="1" stroke-dasharray="3 4" vector-effect="non-scaling-stroke" d="M0 50H100"/></svg>${k ? `<span class="todo" style="width:${Math.min(100, x(k))}%"></span>` : ''}
+  const ev = an ? an.ev : run.ev, n = cur.moves.length, mvs = C.replay(cur);
+  const x = i => 100 * i / n, pts = [];
+  for (let i = 0; i <= n; i++) if (ev[i]) pts.push([x(i), 100 - C.win(ev[i])]);
+  const firstX = pts.length ? pts[0][0] : 100, lastX = pts.length ? pts.at(-1)[0] : 100;
+  el.innerHTML = `<div class="graph" role="img" aria-label="График шансов белых по ходам"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${pts.length ? `<path style="fill:var(--gw)" d="M${firstX} 100 ${pts.map(p => 'L' + p.join(' ')).join('')} L${lastX} 100Z"/>` : ''}<path stroke="#8d8d92" stroke-width="1" stroke-dasharray="3 4" vector-effect="non-scaling-stroke" d="M0 50H100"/></svg>${!an && firstX > 0 ? `<span class="todo" style="width:${Math.min(100, firstX)}%"></span>` : ''}
   ${an ? an.notes.map((q, i) => LOUD.has(q.cls) && q.cls !== 'inaccuracy' ? `<span class="dot" style="left:${pts[i + 1][0]}%;top:${Math.min(91, Math.max(9, pts[i + 1][1]))}%;background:${C.CLS[q.cls].c}"></span>` : Fusion.complexity(an.ev[i], q, mvs[i].color).tag === 'critical' ? `<span class="cdot" style="left:${pts[i + 1][0]}%" title="Критическая точка"></span>` : '').join('') : ''}<span class="hov"></span><span class="cur" style="left:${x(ply)}%"></span></div>${Tm.bars(cur)}`;
   if (an) hover(el.firstElementChild, n, i => (i ? `${C.numbered(mvs[i - 1].before, [mvs[i - 1].san])}, ${C.CLS[an.notes[i - 1].cls].name.toLowerCase()}, ` : 'Начало, ') + C.evText(an.ev[i]) + (i ? Tm.took(cur, i - 1) : ''), i => { ply = i; if (vari) { vari = null; drawMoves(); } update(); });
 }
@@ -911,11 +972,11 @@ function drawList(top) {
   }
   el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const [k, v] = b.dataset.f.split(':'); listFlt[k] = v; drawList(true); });
   if ($('#ad')) $('#ad').onclick = act;
-  if ($('#halt')) $('#halt').onclick = () => { queue = []; if (running) { running.stop = true; running.job?.cancel(); } for (const g of db.games) if (!g.an) g.fresh = false; save(); drawList(); };
+  if ($('#halt')) $('#halt').onclick = () => { queue = []; stopRunning(); for (const g of db.games) if (!g.an) g.fresh = false; save(); drawList(); };
   el.querySelectorAll('[data-x]').forEach(r => r.onclick = () => { try { openGame(ccAdd(list[r.dataset.x])); } catch (e) { toast('Партия не читается: ' + e.message); } });
   el.querySelectorAll('[data-id]').forEach(r => r.onclick = () => openGame(byId(r.dataset.id)));
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
-    if (b.dataset.sure) { const id = b.dataset.del; autoIds.delete(id); if (running?.id === id) { running.stop = true; running.job?.cancel(); } queue = queue.filter(x => x !== id); db.games = db.games.filter(g => g.id !== id); if (SAFE_ID.test(id)) host.send('delgame ' + id); for (const k in db.srs) if (k.startsWith(id + ':')) delete db.srs[k]; if (cur?.id === id) cur = null; save(); jobLabel(); if (db.games.length || db.ccNick || db.liNick) drawList(); else renderLibrary(); }
+    if (b.dataset.sure) { const id = b.dataset.del; autoIds.delete(id); if (running?.id === id) stopRunning(); queue = queue.filter(x => x !== id); db.games = db.games.filter(g => g.id !== id); if (SAFE_ID.test(id)) host.send('delgame ' + id); for (const k in db.srs) if (k.startsWith(id + ':')) delete db.srs[k]; if (cur?.id === id) cur = null; save(); jobLabel(); if (db.games.length || db.ccNick || db.liNick) drawList(); else renderLibrary(); }
     else { b.dataset.sure = 1; b.textContent = 'Удалить?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '✕'; } }, 3000); }
   });
 }
@@ -1384,7 +1445,10 @@ Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, v
 Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark: k => Today.mark(k), go, openBoard, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, sound, ico, cs });
 Calc.init({ main, db: () => db, view: () => view, rating: () => tac().r, go, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, ico, cs, esc, rich, engine });
 Think.init({ main, db: () => db, view: () => view, rating: () => tac().r, positions: () => puzzles(), go, save, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, ico, cs, esc, rich, engine });
-host.on('env', n => engine.start(+n));
+host.on('env', arg => {
+  const [cores, pool] = String(arg).trim().split(/\s+/).map(Number);
+  engine.start(cores, pool || 1);
+});
 host.on('data', async s => {
   try { db = { ...db, ...JSON.parse(s) }; } catch { toast('Файл данных повреждён, начинаю с пустой базы'); }
   for (const g of db.games) {

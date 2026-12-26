@@ -4,8 +4,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const read = p => readFileSync(join(root, p), 'utf8');
 const files = (dir, out = []) => { for (const f of readdirSync(dir)) { const p = join(dir, f); statSync(p).isDirectory() ? files(p, out) : out.push(p); } return out; };
 
@@ -28,7 +29,7 @@ describe('ios: app shell', () => {
 
   it('bundles web/ and the Swift sources in the Xcode project', () => {
     const spec = read('ios/project.yml');
-    assert.match(spec, /path: \.\.\/web\n\s+name: web\n\s+type: folder/);
+    assert.match(spec, /path: \.\.\/web\r?\n\s+name: web\r?\n\s+type: folder/);
     for (const f of ['AppDelegate.swift', 'WebViewController.swift', 'BundleSchemeHandler.swift']) assert.ok(existsSync(join(root, 'ios/ChessCoach', f)), f);
   });
 

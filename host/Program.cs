@@ -106,7 +106,7 @@ class MainForm : Form
             lock (saveLock) { t = saveTask; }
             if (t != null) try { t.Wait(3000); } catch { }
         };
-        FormClosed += delegate { StopEngine("sf"); StopEngine("maia"); };
+        FormClosed += delegate { StopAllEngines(); };
     }
 
     static bool SystemDark()
@@ -229,9 +229,17 @@ class MainForm : Form
         string cmd = sp < 0 ? m : m.Substring(0, sp), arg = sp < 0 ? "" : m.Substring(sp + 1);
         try
         {
-            if (cmd == "hello") { Send("env " + Environment.ProcessorCount); SendGameAnalyses(); Send("data " + LoadData()); }
-            else if (cmd == "engine") StartEngine("sf", Path.Combine(bin, "stockfish-19.exe"), "", "uci ", "exit");
+            if (cmd == "hello")
+            {
+                int pool = Math.Min(8, Math.Max(1, Environment.ProcessorCount - 2));
+                Send("env " + Environment.ProcessorCount + " " + pool);
+                SendGameAnalyses();
+                Send("data " + LoadData());
+            }
+            else if (cmd == "engine") StartEngine("sf", Path.Combine(bin, "stockfish-19.exe"), "", "uci ", "exit", true);
             else if (cmd == "uci") Write("sf", arg);
+            else if (cmd == "enginew") StartPoolWorker(arg);
+            else if (cmd == "uciw") WritePoolWorker(arg);
             else if (cmd == "maia") StartMaia(arg);
             else if (cmd == "maianet") Write("maia", "setoption name WeightsFile value " + Net(arg));
             else if (cmd == "maiauci") Write("maia", arg);
@@ -243,7 +251,14 @@ class MainForm : Form
             else if (cmd == "savegame") QueueGameSave(arg);
             else if (cmd == "delgame") QueueGameDelete(arg);
         }
-        catch (Exception ex) { Send((cmd == "save" || cmd == "savegame" || cmd == "delgame" ? "savefail " : cmd.StartsWith("maia") ? "maiaexit " : "enginefail ") + ex.Message); }
+        catch (Exception ex)
+        {
+            string pref = (cmd == "save" || cmd == "savegame" || cmd == "delgame") ? "savefail "
+                : cmd.StartsWith("maia") ? "maiaexit "
+                : cmd == "enginew" ? "enginefailw " + arg.Trim() + " "
+                : "enginefail ";
+            Send(pref + ex.Message);
+        }
     }
 
     // Обращения в интернет: открытые API chess.com и Lichess, только чтение и только по нику игрока.
@@ -492,10 +507,41 @@ class MainForm : Form
     {
         string[] p = arg.Split(' ');
         StartEngine("maia", Path.Combine(bin, "lc0", "lc0.exe"),
-            "--backend=" + (p[0] == "gpu" ? "onnx-dml" : "onnx-cpu") + " --verbose-move-stats --policy-softmax-temp=1.0 --weights=\"" + Net(p[1]) + "\"", "maiauci ", "maiaexit");
+            "--backend=" + (p[0] == "gpu" ? "onnx-dml" : "onnx-cpu") + " --verbose-move-stats --policy-softmax-temp=1.0 --weights=\"" + Net(p[1]) + "\"", "maiauci ", "maiaexit", false);
     }
 
-    void StartEngine(string tag, string exe, string args, string prefix, string exit)
+    static bool ValidWorkerId(string id)
+    {
+        int n;
+        return int.TryParse(id, out n) && n >= 0 && n < 8;
+    }
+
+    void StartPoolWorker(string arg)
+    {
+        string id = arg.Trim();
+        if (!ValidWorkerId(id)) throw new ArgumentException("неверный номер процесса движка");
+        StartEngine("sf" + id, Path.Combine(bin, "stockfish-19.exe"), "", "uciw " + id + " ", "exitw " + id, true);
+    }
+
+    void WritePoolWorker(string arg)
+    {
+        int sp = arg.IndexOf(' ');
+        if (sp <= 0) return;
+        string id = arg.Substring(0, sp), line = arg.Substring(sp + 1);
+        if (!ValidWorkerId(id)) return;
+        Write("sf" + id, line);
+    }
+
+    static bool ShouldForwardUci(string line)
+    {
+        if (!line.StartsWith("info ", StringComparison.Ordinal)) return true;
+        if (line.IndexOf(" pv ", StringComparison.Ordinal) < 0) return false;
+        if (line.IndexOf(" lowerbound ", StringComparison.Ordinal) >= 0) return false;
+        if (line.IndexOf(" upperbound ", StringComparison.Ordinal) >= 0) return false;
+        return true;
+    }
+
+    void StartEngine(string tag, string exe, string args, string prefix, string exit, bool filterUci)
     {
         StopEngine(tag);
         var p = new Process();
@@ -524,7 +570,7 @@ class MainForm : Form
         {
             string line;
             while ((line = p.StandardOutput.ReadLine()) != null)
-                if (line.IndexOf(" currmove ") < 0) Post(tag, p, prefix + line);
+                if (filterUci ? ShouldForwardUci(line) : line.IndexOf(" currmove ", StringComparison.Ordinal) < 0) Post(tag, p, prefix + line);
             try { errThread.Join(200); } catch { }
             string lastErr = "";
             string allErr = "";
@@ -561,5 +607,15 @@ class MainForm : Form
         if (!engines.TryGetValue(tag, out p)) return;
         engines.Remove(tag);
         try { p.StandardInput.WriteLine("quit"); p.StandardInput.Close(); if (!p.WaitForExit(500)) p.Kill(); } catch { }
+    }
+
+    void StopAllEngines()
+    {
+        var list = new List<Process>(engines.Values);
+        engines.Clear();
+        foreach (Process p in list)
+            try { p.StandardInput.WriteLine("quit"); p.StandardInput.Close(); } catch { }
+        foreach (Process p in list)
+            try { if (!p.WaitForExit(300)) p.Kill(); } catch { }
     }
 }
