@@ -90,6 +90,8 @@ export function merge(cur, inc) {
   }
   out.nicks = nicks;
 
+  // Статистика «Думай кандидатами»: берём ту, где пройдено больше позиций.
+  if (obj(cur.think) || obj(inc.think)) out.think = (obj(inc.think) && (inc.think.n || 0) > (cur.think?.n || 0)) ? inc.think : cur.think;
   if (cur.rush || inc.rush) {
     const a = cur.rush || {}, b = inc.rush || {}, rmap = new Map();
     for (const r of [...(a.runs || []), ...(b.runs || [])]) if (obj(r) && r.at != null) rmap.set(r.at, r);

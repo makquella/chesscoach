@@ -16,6 +16,7 @@ import * as Insights from './insights.js';
 import * as R from './repertoire.js';
 import * as Rush from './rush.js';
 import * as Calc from './calc.js';
+import * as Think from './think.js';
 import * as Traps from './traps.js';
 import * as Xai from './xai.js';
 import * as AiCoach from './aicoach.js';
@@ -1070,6 +1071,7 @@ function renderTrain() {
     <button class="egc" id="cg-threat"><b>Зачем он так пошёл?</b><span class="egg2">Найди угрозу соперника до своего хода</span></button>
     <button class="egc" id="cg-filter"><b>Тактика или спокойный ход?</b><span class="egg2">Половина позиций — без выигрывающего удара</span></button>
     <button class="egc" id="cg-blind"><b>Считай в уме</b><span class="egg2">Вся ветка без движения фигур на доске</span></button>
+    <button class="egc" id="cg-think"><b>Думай кандидатами</b><span class="egg2">${Think.summary(db.think) ? `Лучший ход среди твоих кандидатов: ${Think.summary(db.think).saw}%` : 'Отметь кандидатов до хода — тренер покажет, что ты упускаешь'}</span></button>
   </div></section>
   <section><h2>${top.length ? 'Остальные темы' : 'Темы'}</h2><div class="egg">${rest.map(card).join('')}</div></section></div>`;
   main.querySelectorAll('[data-k]').forEach(b => { example(b.firstChild, b.dataset.k); b.onclick = () => startTac(b.dataset.k); });
@@ -1077,6 +1079,7 @@ function renderTrain() {
   $('#cg-threat').onclick = () => Calc.openThreat();
   $('#cg-filter').onclick = () => Calc.openFilter();
   $('#cg-blind').onclick = () => Calc.openBlind();
+  $('#cg-think').onclick = () => Think.open();
 }
 function startTac(only) { main.scrollTop = 0; run = { only, log: [] }; nextTac(); }
 function nextTac() {
@@ -1317,7 +1320,7 @@ addEventListener('beforeunload', () => { if (Play.hasClock()) Play.clockStop(); 
 
 function render() { ({ today: Today.renderToday, library: renderLibrary, play: Play.renderPlay, openings: renderOpenings, endings: Endings.renderEndings, review: renderReview, train: renderTrain, progress: Progress.renderProgress })[view](); }
 function go(v) {
-  view = v; stopLive(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); Traps.stop(); demoId++; $('.tip').style.display = 'none';
+  view = v; stopLive(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); Think.stop(); Traps.stop(); demoId++; $('.tip').style.display = 'none';
   if (byMouse) main.focus({ preventScroll: true });
   document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   main.scrollTop = 0; render(); jobLabel();
@@ -1329,6 +1332,7 @@ Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, due
 Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, badReplies: () => new Set(R.holes().map(h => h.last).filter(Boolean)), FOE });
 Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark: k => Today.mark(k), go, openBoard, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, sound, ico, cs });
 Calc.init({ main, db: () => db, view: () => view, rating: () => tac().r, go, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, ico, cs, esc, rich, engine });
+Think.init({ main, db: () => db, view: () => view, rating: () => tac().r, positions: () => puzzles(), go, save, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, ico, cs, esc, rich, engine });
 host.on('env', n => engine.start(+n));
 host.on('data', async s => {
   try { db = { ...db, ...JSON.parse(s) }; } catch { toast('Файл данных повреждён, начинаю с пустой базы'); }
