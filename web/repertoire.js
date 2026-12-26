@@ -40,9 +40,44 @@ export function build(games) {
   walk(tree.w); walk(tree.b);
   const holes = [...map.values()].map(h => {
     const ms = [...h.moves.values()].filter(x => x.lan !== h.best).sort((a, b) => b.n - a.n);
-    return { ...h, usual: ms[0], moves: ms, games: h.games.size, avg: h.loss / h.games.size, kinds: [...h.kinds] };
-  }).filter(h => h.usual).sort((a, b) => b.loss - a.loss);
+    const res = { ...h, usual: ms[0], moves: ms, games: h.games.size, avg: h.loss / h.games.size, kinds: [...h.kinds] };
+    res.impact = expectedImpact(res);
+    return res;
+  }).filter(h => h.usual).sort((a, b) => (b.impact - a.impact) || (b.loss - a.loss));
   return { tree, holes };
+}
+// Ожидаемая отдача от исправления дыры: частота × средняя потеря шансов × логарифм числа партий.
+export function expectedImpact(hole, freqPct = 100) {
+  return Math.round(((freqPct || 0) / 100) * (hole.avg || 0) * Math.log2((hole.games || 1) + 1) * 10) / 10;
+}
+// Экспорт дерева партий в PGN с вариантами и статистикой в комментариях.
+export function exportTreePgn(tree, side = 'w', maxDepth = TREE, maxKids = 3) {
+  const root = tree?.[side];
+  if (!root || !root.kids?.size) return '';
+  const fmt = (nd, ply) => {
+    const kids = [...nd.kids.values()].sort((a, b) => b.n - a.n).slice(0, maxKids);
+    if (!kids.length || ply >= maxDepth) return '';
+    const num = Math.floor(ply / 2) + 1, isW = ply % 2 === 0;
+    const label = (k, forceNum) => {
+      const pct = k.f ? Math.round(100 * k.s / k.f) + '%' : '—';
+      const mv = (isW ? `${num}. ` : forceNum ? `${num}... ` : '') + k.san;
+      return `${mv} {${k.n} игр, ${pct}}`;
+    };
+    const [main, ...alts] = kids;
+    let s = label(main, true);
+    const rest = fmt(main, ply + 1);
+    if (alts.length) {
+      const vars = alts.map(k => {
+        const sub = fmt(k, ply + 1);
+        return `(${label(k, true)}${sub ? ' ' + sub : ''})`;
+      }).join(' ');
+      s += ' ' + vars;
+    }
+    if (rest) s += ' ' + rest;
+    return s;
+  };
+  const hdr = `[Event "ChessCoach Repertoire (${side === 'w' ? 'White' : 'Black'})"]\n[Result "*"]\n\n`;
+  return hdr + fmt(root, 0) + ' *';
 }
 function node(san = '', lan = '') { return { san, lan, n: 0, s: 0, f: 0, loss: 0, kids: new Map() }; }
 
@@ -63,17 +98,20 @@ function add(map, g, mvs, i, kind) {
 }
 
 // ---------- связь с приложением ----------
-let H = null, memo = { sig: null, holes: [] }, t = null, demo = 0;
+let H = null, memo = { sig: null, holes: [], tree: { w: node(), b: node() } }, t = null, demo = 0;
+let treeSide = 'w', treePath = [], treeMaia = null;
 // h: { main, db(), view(), save, jobLabel, slab, setBoard, makeBoard, mini, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo, engine, sleep, openGame, back, INTERVAL, DAY }
 export function init(h) { H = h; }
 
-export function holes() {
-  if (!H) return [];
+function ensure() {
+  if (!H) return memo;
   const gs = H.db().games;
   const sig = H.db().nicks.join(',') + '|' + gs.map(g => `${g.id}:${g.hero || ''}:${g.an?.v || ''}:${g.an?.preset || ''}:${g.an?.acc?.w ?? ''}:${g.an?.acc?.b ?? ''}`).join(';');
-  if (memo.sig !== sig) memo = { sig, holes: build(gs).holes };
-  return memo.holes;
+  if (memo.sig !== sig) memo = { sig, ...build(gs) };
+  return memo;
 }
+export const holes = () => ensure().holes;
+export const treeOf = () => ensure().tree;
 const KEY = h => 'rp:' + h.key;
 const state = h => { const s = H.db().srs[KEY(h)]; return !s ? 'new' : s.due <= Date.now() ? 'due' : s.box ? 'known' : 'wait'; };
 export const due = () => holes().filter(h => state(h) === 'due').sort((a, b) => H.db().srs[KEY(a)].due - H.db().srs[KEY(b)].due);
@@ -85,11 +123,42 @@ function blurb(h) {
 }
 
 // Секция для экрана дебютов.
+function treeHtml() {
+  const tr = treeOf(), root = tr[treeSide];
+  let cur = root;
+  const crumbs = [];
+  for (const lan of treePath) {
+    const next = cur.kids.get(lan);
+    if (!next) { treePath = treePath.slice(0, crumbs.length); break; }
+    cur = next; crumbs.push(cur);
+  }
+  const kids = [...cur.kids.values()].sort((a, b) => b.n - a.n).slice(0, 8);
+  const canMaia = !!H.maiaPolicy && !H.maiaDead?.();
+  const rows = kids.map(k => {
+    const pct = k.f ? Math.round(100 * k.s / k.f) + '%' : '—';
+    const avg = k.mine && k.n ? `потери ${Math.round(k.loss / k.n)}%` : '';
+    return `<button class="tree-row" data-tn="${k.lan}"><b>${rich0(k.san)}</b><span class="mut num">${H.plural(k.n, 'партия', 'партии', 'партий')}</span><span class="num">${pct}</span><span class="mut num">${avg}</span></button>`;
+  }).join('') || '<p class="mut">Дальше ходов в дереве нет.</p>';
+  const maiaBox = treeMaia?.key === `${treeSide}:${treePath.join(' ')}` && treeMaia.list?.length
+    ? `<div class="tree-maia"><span class="mut">Ответы людей (Maia):</span> ${treeMaia.list.map(([san, p]) => `<span><b>${rich0(san)}</b> ${Math.round(p)}%</span>`).join('')}</div>` : '';
+  return `<div class="tree">
+    <div class="hd"><h3>Дерево партий</h3><span class="sp"></span>
+      <div class="opt"><button data-ts="w" class="${treeSide === 'w' ? 'on' : ''}">Белыми</button><button data-ts="b" class="${treeSide === 'b' ? 'on' : ''}">Чёрными</button></div>
+      <button class="btn" id="treepgn">Экспорт PGN</button>
+    </div>
+    <div class="tree-crumb"><button data-tb="-1">Начало</button>${crumbs.map((c, i) => `<span>/</span><button data-tb="${i}">${rich0(c.san)}</button>`).join('')}
+      ${canMaia ? '<span class="sp"></span><button class="lnk" id="treemaia">Как отвечают люди</button>' : ''}
+    </div>
+    ${maiaBox}
+    <div class="tree-list">${rows}</div>
+  </div>`;
+}
 export function section() {
   const list = holes().slice(0, 6), d = due(), any = H.db().games.some(own);
   const head = `<div class="hd"><h2>Мой репертуар</h2><span class="sp"></span>${d.length ? `<button class="btn pri" id="rprep">Повторить ${H.plural(d.length, 'позицию', 'позиции', 'позиций')}</button>` : ''}</div>`;
-  if (!list.length) return `<section class="rpt">${head}<p class="mut">${any ? 'В разобранных партиях дебют без дыр: дорогих ошибок в первых ходах нет.' : 'Секция заполнится, когда разберёшь свои партии: здесь появятся позиции из твоих дебютов, где уходят очки.'}</p></section>`;
-  return `<section class="rpt">${head}<p class="mut">Позиции из твоих партий, где в дебюте теряется больше всего.</p><div class="rpl">${list.map((h, k) => `<div class="rph"><span class="mini"></span><span class="ot"><span class="mv1">${rich0(h.line || 'Начальная позиция')}</span><span>${blurb(h)}</span><span class="rst ${state(h)}">${{ new: 'Новая', due: 'Пора повторить', known: 'Выучена', wait: 'Скоро повтор' }[state(h)]}</span><span class="row" style="gap:8px"><button class="btn" data-rp="${k}">Тренировать</button>${H.sparring ? `<button class="btn" data-rsp="${k}">Сыграть</button>` : ''}</span></span></div>`).join('')}</div></section>`;
+  const treeBlock = any ? treeHtml() : '';
+  if (!list.length) return `<section class="rpt">${head}<p class="mut">${any ? 'В разобранных партиях дебют без дыр: дорогих ошибок в первых ходах нет.' : 'Секция заполнится, когда разберёшь свои партии: здесь появятся позиции из твоих дебютов, где уходят очки.'}</p>${treeBlock}</section>`;
+  return `<section class="rpt">${head}<p class="mut">Позиции из твоих партий, где в дебюте теряется больше всего (отсортировано по ожидаемой отдаче).</p><div class="rpl">${list.map((h, k) => `<div class="rph"><span class="mini"></span><span class="ot"><span class="mv1">${rich0(h.line || 'Начальная позиция')}</span><span>${blurb(h)}</span><span class="rst ${state(h)}">${{ new: 'Новая', due: 'Пора повторить', known: 'Выучена', wait: 'Скоро повтор' }[state(h)]}</span><span class="row" style="gap:8px"><button class="btn" data-rp="${k}">Тренировать</button>${H.sparring ? `<button class="btn" data-rsp="${k}">Сыграть</button>` : ''}</span></span></div>`).join('')}</div>${treeBlock}</section>`;
 }
 const rich0 = s => H.rich(C.fig(s));
 export function bind(root) {
@@ -98,6 +167,39 @@ export function bind(root) {
   root.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => train(list[+b.dataset.rp]));
   root.querySelectorAll('[data-rsp]').forEach(b => b.onclick = () => H.sparring(list[+b.dataset.rsp]));
   const r = root.querySelector('#rprep'); if (r) r.onclick = () => { const d = due(); train(d[0], d.slice(1)); };
+  const redraw = () => {
+    const oldEl = root.querySelector('.tree');
+    if (!oldEl) return;
+    oldEl.outerHTML = treeHtml();
+    bindTree(root);
+  };
+  bindTree(root, redraw);
+}
+function bindTree(root, redraw = () => { const el = root.querySelector('.tree'); if (el) { el.outerHTML = treeHtml(); bindTree(root); } }) {
+  root.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => { treeSide = b.dataset.ts; treePath = []; treeMaia = null; redraw(); });
+  root.querySelectorAll('[data-tb]').forEach(b => b.onclick = () => { const i = +b.dataset.tb; treePath = i < 0 ? [] : treePath.slice(0, i + 1); treeMaia = null; redraw(); });
+  root.querySelectorAll('[data-tn]').forEach(b => b.onclick = () => { treePath = [...treePath, b.dataset.tn]; treeMaia = null; redraw(); });
+  const pg = root.querySelector('#treepgn');
+  if (pg) pg.onclick = () => {
+    const pgn = exportTreePgn(treeOf(), treeSide);
+    if (!pgn) return H.toast?.('Дерево пустое');
+    navigator.clipboard.writeText(pgn).then(() => H.toast?.('PGN дерева скопирован'), () => H.toast?.('Не удалось скопировать PGN'));
+  };
+  const mp = root.querySelector('#treemaia');
+  if (mp) mp.onclick = async () => {
+    const key = `${treeSide}:${treePath.join(' ')}`;
+    mp.disabled = true; mp.textContent = 'Считаю…';
+    const pos = 'startpos' + (treePath.length ? ' moves ' + treePath.join(' ') : '');
+    const p = await H.maiaPolicy(pos);
+    if (!p?.length) { mp.disabled = false; mp.textContent = 'Недоступно'; return; }
+    const ch = new Chess();
+    for (const u of treePath) { try { ch.move(C.uciMove(u)); } catch { break; } }
+    const list = p.slice(0, 4).map(([u, pct]) => {
+      try { const s = ch.move(C.uciMove(u)).san; ch.undo(); return [s, pct]; } catch { return [u, pct]; }
+    });
+    treeMaia = { key, list };
+    redraw();
+  };
 }
 
 // ---------- тренировка: найди ход сильнее своего ----------

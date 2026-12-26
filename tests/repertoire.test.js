@@ -29,5 +29,19 @@ describe('repertoire: build', () => {
     assert.equal(holes[0].games, 2);
     assert.equal(holes[0].usual.san, 'Qh5');
     assert.equal(holes[0].best, 'g1f3');
+    assert.ok(holes[0].impact > 0);
+  });
+
+  it('computes expectedImpact and exports tree PGN with comments', () => {
+    const g1 = makeGame('p1', '[Result "1-0"]\n1. e4 e5 2. Nf3 Nc6 1-0', 'w', 2, 'f1b5');
+    const g2 = makeGame('p2', '[Result "0-1"]\n1. e4 c5 2. Nf3 d6 0-1', 'w', 2, 'd2d4');
+    const { tree } = R.build([g1, g2]);
+    const high = R.expectedImpact({ avg: 20, games: 4 }, 100);
+    const low = R.expectedImpact({ avg: 20, games: 4 }, 25);
+    assert.ok(high > low);
+    const pgn = R.exportTreePgn(tree, 'w');
+    assert.ok(pgn.includes('1. e4 {2 игр, 50%}'));
+    assert.ok(pgn.includes('1... e5'));
+    assert.ok(pgn.includes('1... c5'));
   });
 });

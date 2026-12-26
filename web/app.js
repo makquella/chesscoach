@@ -16,6 +16,8 @@ import * as Insights from './insights.js';
 import * as R from './repertoire.js';
 import * as Rush from './rush.js';
 import * as Calc from './calc.js';
+import * as Traps from './traps.js';
+import * as Xai from './xai.js';
 import * as Backup from './backup.js';
 import * as Progress from './progress.js';
 import * as Today from './today.js';
@@ -38,7 +40,7 @@ const plural = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : n
 const ICO = { first: 'M3 2h3v14H3zM16 2v14L7 9z', prev: 'M14 2v14L4 9z', next: 'M4 2v14l10-7z', last: 'M12 2h3v14h-3zM2 2v14l9-7z', flip: 'M5 1l4 5H6v7H4V6H1zM13 17l-4-5h3V5h2v7h3z' };
 const ico = k => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${ICO[k]}"/></svg>`;
 
-let db = { games: [], nicks: [], ccNick: '', liNick: '', preset: 'normal', srs: {}, theme: 'auto', board: 'graphite', level: 'auto', device: 'gpu', play: null, auto: true, sound: true, tac: null, days: {}, plan: null, seen: null };
+let db = { games: [], nicks: [], ccNick: '', liNick: '', preset: 'normal', srs: {}, theme: 'auto', board: 'graphite', level: 'auto', device: 'gpu', play: null, auto: true, sound: true, xai: true, tac: null, days: {}, plan: null, seen: null };
 let book = {}, view = 'library', queue = [], running = null;
 let cur = null;      // открытая партия
 let ply = 0;         // сколько полуходов сделано
@@ -257,7 +259,7 @@ function jobLabel() {
   $('#job').textContent = running ? `Разбираю ${running.i} из ${running.n}` + (queue.length ? `, в очереди ${queue.length}` : '') : '';
   const b = $('#jobbar'); b.classList.toggle('on', !!running); if (running) b.style.setProperty('--p', 100 * running.i / running.n + '%');
   const w = $('.ac.run'); if (w && running) w.textContent = Math.round(100 * running.i / running.n) + '%';
-  $('#due').textContent = duePuzzles().length + dueTacs().length || ''; $('#dueop').textContent = dueLines().length + R.due().length || ''; $('#dueeg').textContent = Endings.dueEndings().length || '';
+  $('#due').textContent = duePuzzles().length + dueTacs().length || ''; $('#dueop').textContent = dueLines().length + R.due().length + Traps.due().length || ''; $('#dueeg').textContent = Endings.dueEndings().length || '';
 }
 
 // ---------- доска ----------
@@ -327,11 +329,12 @@ function renderReview() {
   main.innerHTML = `<div class="play"><div class="board" id="board"></div><div class="bar" id="bar"><i></i><span class="num"></span></div>
   <section class="side"><div class="pl" id="top"></div><div class="slab" id="coach" aria-live="polite"></div><div id="graph"></div>
   <div class="low"><div id="lines"></div><div id="moves"></div></div>
-  <div class="ctl"><button data-k="Home" title="В начало (Home)">${ico('first')}</button><button data-k="ArrowLeft" title="Назад (←)">${ico('prev')}</button><button data-k="ArrowRight" title="Вперёд (→)">${ico('next')}</button><button data-k="End" title="В конец (End)">${ico('last')}</button><button data-k="f" title="Перевернуть доску (F)">${ico('flip')}</button><button id="fen" title="Скопировать позицию">FEN</button>${cur.free ? '' : `<button id="pgnout" title="Скопировать PGN с разбором">PGN</button><button id="re" title="Разобрать партию заново" ${busy ? 'disabled' : ''}>Заново</button>`}</div>
+  <div class="ctl"><button data-k="Home" title="В начало (Home)">${ico('first')}</button><button data-k="ArrowLeft" title="Назад (←)">${ico('prev')}</button><button data-k="ArrowRight" title="Вперёд (→)">${ico('next')}</button><button data-k="End" title="В конец (End)">${ico('last')}</button><button data-k="f" title="Перевернуть доску (F)">${ico('flip')}</button><button id="xai" title="Визуальные подсказки XAI (связки, висячие фигуры, опасность королю)" aria-pressed="${db.xai !== false}">${db.xai !== false ? 'XAI' : 'XAI выкл'}</button><button id="fen" title="Скопировать позицию">FEN</button>${cur.free ? '' : `<button id="pgnout" title="Скопировать PGN с разбором">PGN</button><button id="re" title="Разобрать партию заново" ${busy ? 'disabled' : ''}>Заново</button>`}</div>
   <div class="pl" id="bot"></div></section></div>`;
   cg = makeBoard($('#board'), onUserMove);
   main.querySelectorAll('.ctl [data-k]').forEach(b => b.onclick = () => key(b.dataset.k));
   $('.side').onclick = e => { const b = e.target.closest('[data-h]'); if (b) setHero(cur, cur.hero === b.dataset.h ? null : b.dataset.h); };
+  if ($('#xai')) $('#xai').onclick = e => { db.xai = db.xai === false; e.currentTarget.setAttribute('aria-pressed', db.xai !== false); e.currentTarget.textContent = db.xai !== false ? 'XAI' : 'XAI выкл'; save(); update(); };
   if ($('#re')) $('#re').onclick = () => { cur.an = null; follow = true; enqueue([cur.id], true); renderReview(); };
   $('#fen').onclick = () => navigator.clipboard.writeText(position().fen).then(() => toast('Позиция скопирована'), () => toast(position().fen));
   if ($('#pgnout')) $('#pgnout').onclick = () => { const p = C.exportPgn(cur); navigator.clipboard.writeText(p).then(() => toast('PGN с разбором скопирован'), () => toast('Не удалось скопировать PGN')); };
@@ -400,8 +403,9 @@ function update() {
   const note = !off && an && ply ? an.notes[ply - 1] : null, m = mvs[ply - 1];
   const shapes = [];
   if (note) {
-    shapes.push(badgeShape(m.to, note.cls));
     const top = an.ev[ply - 1].lines?.[0]?.pv[0];
+    if (db.xai !== false) shapes.push(...Xai.visualShapes(m.before, m.lan, note, top, an.phase?.[ply - 1] ?? 1));
+    shapes.push(badgeShape(m.to, note.cls));
     if (top && top !== m.lan && !m.san.endsWith('#') && !['book', 'forced'].includes(note.cls)) shapes.unshift(arrow(top));
     const hit = C.isSerious(note.cls) && an.ev[ply].lines?.[0]?.pv[0]; // красным — чем соперник может наказать
     if (hit) shapes.unshift(arrow(hit, 'foe'));
@@ -1088,7 +1092,7 @@ function renderOpList() {
     <span class="sq" role="img" aria-label="Выучено ${c.lines.filter((l, k) => db.srs[opKey(c, k)]?.box).length} из ${c.lines.length}">${c.lines.map((l, k) => `<i class="${opState(c, k)}"></i>`).join('')}</span>${s.n ? `<small>${plural(s.n, 'партия', 'партии', 'партий')}, ${Math.round(100 * s.s / s.n)}% очков</small>` : ''}</span></button>`; };
   main.innerHTML = `<div class="ops"><div class="oph"><div><h1>Дебюты</h1><p>${weak ? `Больше всего очков уходит здесь: ${esc(weak.name)}, ${plural(s.n, 'партия', 'партии', 'партий')}, ${Math.round(100 * s.s / s.n)}% очков. Начни с этого дебюта.` : 'Выбери один дебют за белых и пару за чёрных: ответ на e4 и ответ на d4. Этого хватит надолго.'}</p></div>
   ${due.length ? `<button class="btn pri" id="rep">Повторить ${plural(due.length, 'вариант', 'варианта', 'вариантов')}</button>` : weak ? '<button class="btn pri" id="weak">Учить</button>' : ''}</div>
-  ${[['w', 'Белыми'], ['b', 'Чёрными']].map(([c, t]) => `<section class="half ${c}"><h2>${t}</h2>${COURSES.filter(x => x.side === c).map(row).join('')}</section>`).join('')}${R.section()}</div>`;
+  ${[['w', 'Белыми'], ['b', 'Чёрными']].map(([c, t]) => `<section class="half ${c}"><h2>${t}</h2>${COURSES.filter(x => x.side === c).map(row).join('')}</section>`).join('')}${R.section()}${Traps.section()}</div>`;
   main.querySelectorAll('.oprow').forEach(b => {
     const c = COURSES.find(c => c.id === b.dataset.c), L = lineMv(c.lines[0]);
     Chessground(b.firstChild, { fen: L.at(-1).after, orientation: col(c.side), viewOnly: true, coordinates: false, animation: { enabled: false } });
@@ -1096,11 +1100,13 @@ function renderOpList() {
   });
   if ($('#rep')) $('#rep').onclick = () => startLine(due[0].c, due[0].k, true, due.slice(1));
   if ($('#weak')) $('#weak').onclick = () => { opn = weak; main.scrollTop = 0; renderOpenings(); };
-  R.bind(main);
+  R.bind(main); Traps.bind(main);
 }
 // Репертуар из своих партий живёт в repertoire.js: передаём ему помощники отсюда.
-R.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, engine, sleep, openGame, sparring: h => Play.sparring(h.fen, h.side, { mode: 'coach' }), back: () => { les = opn = null; main.scrollTop = 0; renderOpenings(); }, INTERVAL, DAY,
-  mini: (el, fen, side, last, shapes) => Chessground(el, { fen, orientation: col(side), viewOnly: true, coordinates: false, animation: { enabled: false }, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : undefined, drawable: { enabled: false, brushes: BRUSH, autoShapes: shapes } }) });
+const opMini = (el, fen, side, last, shapes) => Chessground(el, { fen, orientation: col(side), viewOnly: true, coordinates: false, animation: { enabled: false }, lastMove: last ? [last.slice(0, 2), last.slice(2, 4)] : undefined, drawable: { enabled: false, brushes: BRUSH, autoShapes: shapes } });
+const opBack = () => { les = opn = null; main.scrollTop = 0; renderOpenings(); };
+R.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, engine, sleep, toast, openGame, maiaPolicy: pos => maia.policy(heroLevel(), pos), maiaDead: () => !!maia.dead, sparring: h => Play.sparring(h.fen, h.side, { mode: 'coach' }), back: opBack, INTERVAL, DAY, mini: opMini });
+Traps.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, sleep, back: opBack, INTERVAL, DAY, mini: opMini });
 const weakest = () => { const st = new Map(COURSES.map(c => [c, opStats(c)])); return COURSES.filter(c => st.get(c).n >= 3 && c.lines.some((l, k) => opState(c, k) === 'new')).sort((a, b) => lost(st.get(b)) - lost(st.get(a)))[0]; };
 const lost = s => s.n - s.s;
 // Как часто живые игроки твоего уровня выбирают каждый вариант: перемножаем вероятности ответов соперника до развилки.
@@ -1210,7 +1216,7 @@ addEventListener('beforeunload', () => { if (Play.hasClock()) Play.clockStop(); 
 
 function render() { ({ today: Today.renderToday, library: renderLibrary, play: Play.renderPlay, openings: renderOpenings, endings: Endings.renderEndings, review: renderReview, train: renderTrain, progress: Progress.renderProgress })[view](); }
 function go(v) {
-  view = v; stopLive(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); demoId++; $('.tip').style.display = 'none';
+  view = v; stopLive(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); Traps.stop(); demoId++; $('.tip').style.display = 'none';
   if (byMouse) main.focus({ preventScroll: true });
   document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   main.scrollTop = 0; render(); jobLabel();
