@@ -1391,15 +1391,20 @@ function clockTake() { const now = performance.now(), { P, side } = clock; P.clk
 function clockStop() { if (!clock) return; clockTake(); clearInterval(clock.id); clock = null; save(); }
 function clockRun(P, side) {
   if (clock?.P === P && clock.side === side) return;
-  clockStop(); let tick = 11;
+  clockStop(); let tick = 11, n = 0;
   clock = { P, side, t0: performance.now(), id: setInterval(() => {
     const left = clockTake(), s = Math.ceil(left / 1000);
     drawClocks(P);
     if (side === P.side && s <= 10 && s < tick && left) { tick = s; sound.play('low'); }
     if (!left) { P.flag = side; clockStop(); thinking = null; drawPlay(); }
+    if (++n % 50 === 0) save(); // остаток на часах не пропадёт, если программа закроется аварийно
   }, 100) };
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden && clock) clockStop(); });
+// Свернул приложение — часы на паузе; вернулся — снова идут у того, чей ход.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (clock) clockStop(); return; }
+  if (view === 'play' && db.play?.tc && !clock && $('#board')) drawPlay();
+});
 addEventListener('beforeunload', () => { if (clock) clockStop(); });
 function drawClocks(P) {
   for (const c of ['w', 'b']) { const el = $('#ck-' + c); if (!el) continue; el.textContent = clkText(P.clk[c]); el.classList.toggle('on', clock?.side === c); el.classList.toggle('short', P.clk[c] < 2e4); }
