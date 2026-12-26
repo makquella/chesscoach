@@ -514,3 +514,14 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 .blind-line{display:flex;flex-wrap:wrap;gap:6px;font-size:13.5px;font-family:var(--disp)}
 .blind-line .foe{opacity:.65}
 @media(max-width:700px){.calc-grid{grid-template-columns:1fr}}
+/* дерево дебютов и ловушки */
+.tree{margin-top:20px;padding-top:16px;border-top:2px solid var(--ink);display:flex;flex-direction:column;gap:10px}
+.tree-crumb{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13.5px}
+.tree-crumb button{font-weight:700}
+.tree-list{display:flex;flex-direction:column;border:2px solid var(--ink)}
+.tree-row{display:grid;grid-template-columns:80px 1fr 64px 110px;gap:8px;align-items:center;padding:8px 12px;text-align:left;border-top:1px solid var(--line)}
+.tree-row:first-child{border-top:0}
+.tree-row:hover{background:var(--t1)}
+.tree-maia{display:flex;flex-wrap:wrap;gap:10px;font-size:13px;padding:6px 10px;background:var(--t1)}
+.traps{grid-column:1/-1;border-top:2px solid var(--ink);padding:20px 24px}
+@media(max-width:700px){.tree-row{grid-template-columns:64px 1fr 52px}.tree-row>:last-child{display:none}}
