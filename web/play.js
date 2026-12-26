@@ -230,7 +230,7 @@ function drawPlay(skipCoachN) {
   if (end && !P.over) { P.over = true; save(); if (!ch.isCheckmate()) sound.play('end'); }
   if (end) slab({ inv: true, big: end.big, label: end.why });
   else if (coachHold && coachHold.n === P.moves.length) {
-    slab({ cls: 'blunder', big: 'Стоп!', label: 'Тренер на плече', text: `<p>${rich(coachHold.msg)}</p>` });
+    slab({ say: `Стоп! ${rich(coachHold.msg)}`, cls: 'blunder', big: 'Стоп!', label: 'Тренер на плече', text: `<p>${rich(coachHold.msg)}</p>` });
   }
   else if (!last) slab({ big: mine ? 'Твой ход' : `Ходит ${P.opp ? P.opp.nick : FOE}`, label: P.side === 'w' ? 'Ты играешь белыми' : 'Ты играешь чёрными' });
   else { const t = theory(P, h, ch), rw = mine && P.mode === 'coach' ? riskWarn(P, ch, last, h.length) : ''; slab({ inv: mine, big: san, label: mine ? (ch.inCheck() ? 'Тебе шах, твой ход' : P.opp && P.inBook === h.length ? `${P.opp.nick} так и играет, твой ход` : P.opp ? 'Дальше он импровизирует, твой ход' : BROWSER ? 'Соперник сходил, твой ход' : 'Maia сходила, твой ход') : BROWSER ? 'Соперник думает' : 'Maia думает', text: (t ? `<p>${t}</p>` : '') + (rw ? `<p class="tipx">${rw}</p>` : '') }); }

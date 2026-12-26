@@ -118,7 +118,7 @@ export function merge(cur, inc) {
     out.tac = { ...base, seen: [...new Set([...(a?.seen || []), ...(b?.seen || [])])] };
   }
 
-  for (const k of ['theme', 'board', 'preset', 'device', 'auto', 'sound', 'ccNick', 'liNick', 'seen', 'plan', 'play', 'level', 'pset']) {
+  for (const k of ['theme', 'board', 'preset', 'device', 'auto', 'sound', 'voice', 'ccNick', 'liNick', 'seen', 'plan', 'play', 'level', 'pset']) {
     if ((out[k] === undefined || out[k] === null || out[k] === '') && inc[k] !== undefined && inc[k] !== null && inc[k] !== '') out[k] = inc[k];
   }
   return out;
