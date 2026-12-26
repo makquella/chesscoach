@@ -1,2 +1,5 @@
 tools/gemini-cli/
 tools/node/
+tools/dl/
+dist/
+obj/
