@@ -25,6 +25,7 @@ import * as Struct from './struct.js';
 import * as Xai from './xai.js';
 import * as AiCoach from './aicoach.js';
 import * as Backup from './backup.js';
+import * as Updater from './updater.js';
 import * as Proof from './proof.js';
 import * as Progress from './progress.js';
 import * as Today from './today.js';
@@ -103,12 +104,16 @@ const sendAi = (url, authB64, bodyJson) => new Promise(res => {
   aiWait.set(id, res);
   host.send(`ai ${id} ${url} ${authB64} ${bodyJson}`);
 });
-let saveT;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(() => {
+let saveT = 0;
+const sendSave = () => {
+  saveT = 0;
   // Разбор сброшен (например, «Заново»): убираем и отдельный файл, иначе при запуске вернётся старый.
   for (const g of db.games) if (g._anSaved && !g.an) { delete g._anSaved; if (SAFE_ID.test(g.id)) host.send('delgame ' + g.id); }
   host.send('save ' + JSON.stringify(stripMeta(db)));
-}, 250); };
+};
+const save = () => { clearTimeout(saveT); saveT = setTimeout(sendSave, 250); };
+const flushSave = () => { if (saveT) { clearTimeout(saveT); sendSave(); } };
+Updater.init({ host, flushSave, isBrowser: BROWSER });
 let toastT;
 function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 4200); }
 const engine = new Engine(m => toast('Движок не запустился: ' + m));
@@ -987,6 +992,7 @@ function settings() {
   <div><h3>Ник на Lichess</h3><input type="text" id="linick" value="${esc(db.liNick || '')}" placeholder="Необязательно" autocomplete="off" spellcheck="false"><p class="mut" style="margin-top:6px">${li.error ? esc(li.error) : 'Партии за два месяца лягут в тот же календарь, что и chess.com.'}</p></div>
   <div><h3>Мои ники через запятую</h3><input type="text" id="nicks" value="${esc(db.nicks.join(', '))}" spellcheck="false"><p class="mut" style="margin-top:6px">По ним программа понимает, где твои ходы.</p></div>
   <div><h3>ИИ-тренер (необязательно)</h3><div class="opt"><button data-aim="off" class="${(db.ai?.mode || 'off') === 'off' ? 'on' : ''}">Выкл</button><button data-aim="ollama" class="${db.ai?.mode === 'ollama' ? 'on' : ''}">Ollama</button><button data-aim="openai" class="${db.ai?.mode === 'openai' ? 'on' : ''}">OpenAI API</button></div>${db.ai?.mode && db.ai.mode !== 'off' ? `<div class="ai-cfg"><input type="text" id="aiurl" placeholder="${esc(AiCoach.DEFAULTS[db.ai.mode]?.url || '')}" value="${esc(db.ai.url || '')}" spellcheck="false"><input type="text" id="aimod" placeholder="${esc(AiCoach.DEFAULTS[db.ai.mode]?.model || '')}" value="${esc(db.ai.model || '')}" spellcheck="false">${db.ai.mode === 'openai' ? `<input type="password" id="aikey" placeholder="API-ключ (хранится только локально)" value="${esc(db.ai.key || '')}" autocomplete="off">` : ''}</div>` : ''}<p class="mut" style="margin-top:6px">По умолчанию выключен. Ключ не попадает в резервные копии.</p></div>
+  ${BROWSER ? '' : Updater.section()}
   ${Backup.section()}</div>
   <div class="row"><button class="btn pri" id="cl">Готово</button><span class="sp"></span><button class="lnk" id="ab">О программе и лицензии</button></div>`);
   const again = () => { save(); settings(); };
@@ -1024,6 +1030,7 @@ function settings() {
     if ((db.ccNick || '') !== (nick || '')) connect(db.ccNick || '', ccChanged);
     if ((db.liNick || '') !== (lin || '')) liConnect(db.liNick || '', ccChanged);
   };
+  if (!BROWSER) Updater.bind(d);
   Backup.bind(d, { db: () => db, merge: inc => restore(Backup.merge(db, inc), 'Данные объединены с резервной копией'), load: inc => restore(Backup.apply(db, inc), 'Данные загружены из резервной копии') });
 }
 $('#gear').onclick = settings;

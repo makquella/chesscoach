@@ -1,5 +1,5 @@
 ﻿# Сборка ChessCoach.exe встроенным в Windows компилятором C# (ничего ставить не нужно).
-param([string]$Out = "$PSScriptRoot\dist\ChessCoach.exe")
+param([string]$Out = "$PSScriptRoot\dist\ChessCoach.exe", [string]$Version = "")
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot; $obj = "$root\obj"
 New-Item -ItemType Directory -Force $obj, (Split-Path $Out) | Out-Null
@@ -23,7 +23,7 @@ $w.Write([uint32]$png.Length); $w.Write([uint32]22); $w.Write($png); $w.Dispose(
 $a = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001', "/out:$Out",
   "/win32icon:$obj\app.ico", "/win32manifest:$root\host\app.manifest",
   "/r:$root\vendor\Microsoft.Web.WebView2.Core.dll", "/r:$root\vendor\Microsoft.Web.WebView2.WinForms.dll",
-  '/r:System.dll', '/r:System.Core.dll', '/r:System.Net.Http.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll',
+  '/r:System.dll', '/r:System.Core.dll', '/r:System.Net.Http.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Web.Extensions.dll',
   "/resource:$root\vendor\Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll",
   "/resource:$root\vendor\Microsoft.Web.WebView2.WinForms.dll,Microsoft.Web.WebView2.WinForms.dll",
   "/resource:$obj\stockfish.gz,stockfish.exe", "/resource:$obj\loader.gz,WebView2Loader.dll")
@@ -32,6 +32,17 @@ Get-ChildItem "$root\web" -Recurse -File | Where-Object { $_.FullName -notlike "
 Get-ChildItem "$root\vendor\lc0" -File | ForEach-Object { $a += "/resource:$obj\lc0-$($_.Name).gz,lc0/$($_.Name)" }
 Get-ChildItem "$root\vendor\maia" -File | ForEach-Object { $a += "/resource:$($_.FullName),maia/$($_.Name)" }
 Get-ChildItem "$root\vendor\licenses" -File | ForEach-Object { $a += "/resource:$($_.FullName),web/licenses/$($_.Name)" }
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @a "$root\host\Program.cs"
+if ([string]::IsNullOrWhiteSpace($Version)) {
+  if (-not [string]::IsNullOrWhiteSpace($env:TAG)) { $Version = $env:TAG } else { $Version = 'dev' }
+}
+$Version = $Version.Trim()
+$escVer = $Version.Replace('\', '\\').Replace('"', '\"')
+$verLines = @('using System.Reflection;', "[assembly: AssemblyInformationalVersion(`"$escVer`")]")
+if ($Version -match '^v?(\d+)\.(\d+)\.(\d+)$') {
+  $verLines += "[assembly: AssemblyFileVersion(`"$($Matches[1]).$($Matches[2]).$($Matches[3]).0`")]"
+}
+[IO.File]::WriteAllText("$obj\Version.cs", ($verLines -join "`r`n") + "`r`n", [Text.UTF8Encoding]::new($false))
+
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @a "$root\host\Program.cs" "$root\host\Updater.cs" "$obj\Version.cs"
 if ($LASTEXITCODE) { throw 'csc: ошибка сборки' }
-"{0}  {1:N1} МБ" -f $Out, ((Get-Item $Out).Length / 1MB)
+"{0}  {1:N1} МБ  ({2})" -f $Out, ((Get-Item $Out).Length / 1MB), $Version

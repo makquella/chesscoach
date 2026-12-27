@@ -32,7 +32,7 @@ jobs:
 
       - name: Сборка exe
         shell: powershell
-        run: ./build.ps1 -Out "$env:GITHUB_WORKSPACE\out\ChessCoach.exe"
+        run: ./build.ps1 -Out "$env:GITHUB_WORKSPACE\out\ChessCoach.exe" -Version "$env:TAG"
 
       - name: Релиз
         uses: softprops/action-gh-release@v2
