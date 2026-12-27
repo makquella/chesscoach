@@ -549,3 +549,10 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 .proof .pf{padding:12px 0;border-top:1px solid var(--line)}.proof .pf:first-of-type{border-top:0}
 .proof .pfh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.proof .pf p{margin-top:4px}
 .proof .pf.proven .pfh b::after{content:' ✓';color:#8fcf4d}
+/* автообновление (только Windows) */
+#updban{position:fixed;left:20px;bottom:20px;z-index:55;background:var(--bg);color:var(--ink);border:2px solid var(--ink);padding:12px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;max-width:min(580px,92vw);box-shadow:6px 6px 0 var(--ink)}
+#updban .upd-tx{font-weight:600}
+#updban .upd-acts{display:flex;align-items:center;gap:12px}
+#updban .btn{padding:6px 12px}
+.upd-btns{margin-top:8px}
+.upd-btns .btn{padding:7px 14px}

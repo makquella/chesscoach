@@ -26,12 +26,27 @@ using Microsoft.Web.WebView2.WinForms;
 static class Program
 {
     public static string DataDir;
+    public static bool RestartRequested = false;
+    static string[] LaunchArgs = new string[0];
 
     [STAThread]
     static void Main(string[] args)
     {
+        bool isRestarting = false;
+        var kept = new List<string>();
         DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "ChessCoach");
-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--data") DataDir = Path.GetFullPath(args[i + 1]);
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--restarting") { isRestarting = true; continue; }
+            kept.Add(args[i]);
+            if (args[i] == "--data" && i + 1 < args.Length)
+            {
+                kept.Add(args[i + 1]);
+                DataDir = Path.GetFullPath(args[i + 1]);
+                i++;
+            }
+        }
+        LaunchArgs = kept.ToArray();
 
         AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e)
         {
@@ -46,14 +61,114 @@ static class Program
         Application.SetCompatibleTextRenderingDefault(false);
 
         // Две копии с одной папкой данных затирали бы сохранения друг друга.
-        bool first;
         string key = "ChessCoach-" + DataDir.ToLowerInvariant().Replace('\\', '/');
-        using (new Mutex(true, key, out first))
+        bool createdNew;
+        using (var mutex = new Mutex(false, key, out createdNew))
         {
-            if (!first) { MessageBox.Show("Chess Coach уже запущен.", "Chess Coach"); return; }
-            try { Directory.CreateDirectory(DataDir); Run(); }
+            bool acquired = false;
+            try
+            {
+                try { acquired = mutex.WaitOne(isRestarting ? 5000 : 0, false); }
+                catch (AbandonedMutexException) { acquired = true; }
+                if (!acquired) { MessageBox.Show("Chess Coach уже запущен.", "Chess Coach"); return; }
+
+                Directory.CreateDirectory(DataDir);
+                string curVer = Updater.GetCurrentVersion();
+                BootCheckInfo boot = Updater.PrepareBoot(DataDir, Application.ExecutablePath, curVer);
+                if (boot.Result == BootCheckResult.OfferRollback)
+                {
+                    string prevLabel = string.IsNullOrEmpty(boot.PrevVersion) ? "предыдущей версии" : "версии " + boot.PrevVersion;
+                    DialogResult dr = MessageBox.Show(
+                        "Новая версия Chess Coach (" + curVer + ") три раза подряд не смогла запуститься.\n\nОткатиться к " + prevLabel + "?",
+                        "Chess Coach: восстановление",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning);
+                    if (dr == DialogResult.Yes)
+                    {
+                        string rbErr;
+                        if (Updater.RollbackAndSaveState(DataDir, Application.ExecutablePath, curVer, out rbErr))
+                        {
+                            RestartRequested = true;
+                        }
+                        else
+                        {
+                            MessageBox.Show(rbErr + "\n\nМожно вручную заменить ChessCoach.exe файлом ChessCoach.exe.old.", "Chess Coach", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            Updater.ResetBootFailsAfterDecline(DataDir, curVer);
+                        }
+                    }
+                    else
+                    {
+                        Updater.ResetBootFailsAfterDecline(DataDir, curVer);
+                    }
+                }
+                if (!RestartRequested) Run();
+            }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Chess Coach: ошибка запуска", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            finally
+            {
+                if (acquired) { try { mutex.ReleaseMutex(); } catch { } }
+            }
         }
+
+        if (RestartRequested)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = Application.ExecutablePath,
+                    Arguments = BuildRestartArguments(),
+                    WorkingDirectory = Path.GetDirectoryName(Application.ExecutablePath) ?? Environment.CurrentDirectory,
+                    UseShellExecute = false
+                };
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Не удалось перезапустить Chess Coach: " + ex.Message, "Chess Coach", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+    }
+
+    static string BuildRestartArguments()
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < LaunchArgs.Length; i++)
+        {
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(QuoteArg(LaunchArgs[i]));
+        }
+        if (sb.Length > 0) sb.Append(' ');
+        sb.Append("--restarting");
+        return sb.ToString();
+    }
+
+    static string QuoteArg(string arg)
+    {
+        if (string.IsNullOrEmpty(arg)) return "\"\"";
+        if (arg.IndexOfAny(new[] { ' ', '\t', '"' }) < 0) return arg;
+        var sb = new StringBuilder();
+        sb.Append('"');
+        int backslashes = 0;
+        for (int i = 0; i < arg.Length; i++)
+        {
+            char c = arg[i];
+            if (c == '\\') backslashes++;
+            else if (c == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0) { sb.Append('\\', backslashes); backslashes = 0; }
+                sb.Append(c);
+            }
+        }
+        if (backslashes > 0) sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
     }
 
     // Отдельный метод, чтобы JIT искал сборки WebView2 уже после подписки на AssemblyResolve.
@@ -154,6 +269,9 @@ class MainForm : Form
     int stopAllEpoch = 0;
     readonly object saveLock = new object();
     readonly Dictionary<string, string> pendingGames = new Dictionary<string, string>();
+    readonly Updater updater;
+    readonly System.Windows.Forms.Timer updTimer = new System.Windows.Forms.Timer();
+    bool updStarted = false;
     IntPtr jobHandle = IntPtr.Zero;
     Task unpackTask = null;
     string pendingJson = null;
@@ -163,6 +281,11 @@ class MainForm : Form
 
     public MainForm()
     {
+        updater = new Updater(Program.DataDir, Application.ExecutablePath);
+        updater.OnStatusChanged += delegate { if (!IsDisposed) PostRaw("upd " + updater.BuildStatusJson()); };
+        updTimer.Interval = 15 * 60 * 1000;
+        updTimer.Tick += delegate { Task ignored = updater.CheckAsync(false); };
+
         Text = "Chess Coach";
         if (File.Exists(themeFile)) mode = File.ReadAllText(themeFile).Trim();
         dark = mode == "black" || (mode != "white" && SystemDark());
@@ -184,13 +307,15 @@ class MainForm : Form
         };
         FormClosing += delegate
         {
+            updTimer.Stop();
             Task t;
             lock (saveLock) { t = saveTask; }
-            if (t != null) try { t.Wait(3000); } catch { }
+            if (t != null) try { t.Wait(5000); } catch { }
         };
         jobHandle = MakeKillOnCloseJob();
         FormClosed += delegate
         {
+            updTimer.Dispose();
             StopAllEngines();
             if (jobHandle != IntPtr.Zero) { try { CloseHandle(jobHandle); } catch { } jobHandle = IntPtr.Zero; }
         };
@@ -368,7 +493,45 @@ class MainForm : Form
             {
                 int pool = Math.Min(8, Math.Max(1, Environment.ProcessorCount - 2));
                 Send("env " + Environment.ProcessorCount + " " + pool);
+                updater.MarkBootSucceeded();
+                Send("upd " + updater.BuildStatusJson());
+                if (!updStarted)
+                {
+                    updStarted = true;
+                    updTimer.Start();
+                    Task.Run((Action)async delegate
+                    {
+                        try { await Task.Delay(5000).ConfigureAwait(false); if (!IsDisposed) await updater.CheckAsync(false).ConfigureAwait(false); }
+                        catch { }
+                    });
+                }
                 Task.Run((Action)LoadAndSendInitialData);
+            }
+            else if (cmd == "updmode") updater.SetMode(arg.Trim());
+            else if (cmd == "updcheck") { Task ignored = updater.CheckAsync(true); }
+            else if (cmd == "updinstall") { Task ignored = updater.InstallPendingAsync(); }
+            else if (cmd == "updrestart")
+            {
+                if (updater.IsReadyToRestart)
+                {
+                    Program.RestartRequested = true;
+                    Close();
+                }
+            }
+            else if (cmd == "updrollback")
+            {
+                string rbErr;
+                if (updater.RollbackCurrent(out rbErr))
+                {
+                    Program.RestartRequested = true;
+                    Close();
+                }
+            }
+            else if (cmd == "updopen")
+            {
+                string url = updater.ReleaseUrl;
+                if (Updater.IsAllowedReleasePageUrl(url))
+                    try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
             }
             else if (cmd == "engine") StartEngineAsync("sf", Path.Combine(bin, "stockfish-19.exe"), "", "uci ", "exit", true, false);
             else if (cmd == "uci") Write("sf", arg);
