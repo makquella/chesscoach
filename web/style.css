@@ -556,3 +556,24 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 #updban .btn{padding:6px 12px}
 .upd-btns{margin-top:8px}
 .upd-btns .btn{padding:7px 14px}
+/* своя шапка окна (только Windows / WebView2) */
+.win-app{--top-pad:5px}
+.win-app.win-max{--top-pad:0px}
+.win-app body{grid-template:calc(var(--h) - var(--top-pad)) minmax(0,1fr)/minmax(0,1fr)}
+.win-app header{padding-right:0;user-select:none;app-region:drag;-webkit-app-region:drag}
+.win-app #job:empty{display:none}
+.win-app #job:empty+#gear{margin-left:auto}
+.win-app header .logo{height:calc(var(--h) - var(--top-pad) - 2px)}
+.win-app header .logo .fg{transform:translateY(calc(var(--top-pad) / -2))}
+.win-app header button,.win-app header a,.win-app header input,.win-app header select,.win-app .wctl,.win-app .wctl button,.win-app dialog,.win-app #updban{app-region:no-drag;-webkit-app-region:no-drag}
+.wctl{display:flex;align-items:stretch;height:100%;flex:none;border-left:1px solid var(--line)}
+.wctl button{width:46px;height:100%;display:grid;place-items:center;color:var(--ink);transition:background .1s,color .1s}
+.wctl button svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.25;vector-effect:non-scaling-stroke}
+.wctl button:hover{background:var(--t2)}
+.wctl button:active{background:var(--line)}
+.wctl #wcls:hover{background:#e81123;color:#fff}
+.wctl #wcls:active{background:#c50f1f;color:#fff}
+.wctl button:focus-visible{outline:none;background:var(--t2)}
+@media(max-width:1240px){.win-app header{gap:14px}}
+@media(max-width:1120px){.win-app header{gap:10px}.win-app nav{margin:0 -6px}.win-app nav button{font-size:12px;padding:0 6px;gap:4px}.win-app nav button.on::after{left:6px;right:6px}.win-app .wctl button{width:40px}.win-app #theme{width:48px}.win-app #theme i{width:22px}[data-theme=black] .win-app #theme i{transform:translateX(22px)}}
+@media(max-width:980px){.win-app header{gap:8px}.win-app #gear{font-size:12.5px}.win-app nav button{font-size:11.5px;padding:0 5px}.win-app nav button.on::after{left:5px;right:5px}}
