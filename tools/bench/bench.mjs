@@ -16,7 +16,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Chess } from '../../web/lib/chess.js';
 import * as C from '../../web/core.js';
-import { PRESETS, MULTIPV, planWork, fillOnly, refineTargets, runLanes } from '../../web/analysis.js';
+import { PRESETS, planWork, fillOnly, refineTargets, runLanes } from '../../web/analysis.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(DIR, '..', '..');
@@ -30,8 +30,9 @@ const BOOK_JSON = path.join(ROOT, 'web', 'book.json');
 
 const ARGS = process.argv.slice(2);
 const opt = (name, def) => ARGS.includes(name) ? ARGS[ARGS.indexOf(name) + 1] : def;
-const STEAL = !ARGS.includes('--no-steal');
-const MPV = +opt('--mpv', MULTIPV);
+// По умолчанию — настройки пресета, как в программе; --mpv и --no-steal/--steal их переопределяют.
+const STEAL = ARGS.includes('--no-steal') ? false : ARGS.includes('--steal') ? true : null;
+const MPV = ARGS.includes('--mpv') ? +opt('--mpv') : null;
 const RUNS = Math.max(1, +opt('--runs', 2));
 const GAMES = +opt('--games', 0);
 const PRESET_LIST = opt('--presets', 'normal,fast').split(',');
@@ -124,7 +125,8 @@ const refMap = new Map(ref.games.map(g => [g.id, g]));
 
 async function analyseOne(engine, g, presetKey) {
   const pr = PRESETS[presetKey];
-  const { mvs, ev, work, only } = planWork(g, book, pr, { mpv: MPV });
+  const mpv = MPV ?? pr.mpv;
+  const { mvs, ev, work, only } = planWork(g, book, pr, { mpv });
   engine.newGame();
   const runItem = async (item, lane = null, fresh = true) => {
     const res = await engine.search({
@@ -135,7 +137,7 @@ async function analyseOne(engine, g, presetKey) {
     const { pv: _p, depth: _d, ...score } = res[0];
     ev[item.i] = { ...score, lines: res, only: item.only };
   };
-  await runLanes(work, engine.pool, runItem, { steal: STEAL });
+  await runLanes(work, engine.pool, runItem, { steal: STEAL ?? pr.steal });
   const rest = fillOnly(g, pr, mvs, ev, only);
   if (engine.pool > 1) await Promise.all(rest.map(item => runItem(item)));
   else for (const item of rest) await runItem(item);
@@ -148,7 +150,7 @@ async function analyseOne(engine, g, presetKey) {
       const turn = i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1];
       const res = await engine.search({
         pos, turn, depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms,
-        nodes: PRESETS.normal.nodes, multipv: MPV, batch: true, fresh: true,
+        nodes: PRESETS.normal.nodes, multipv: mpv, batch: true, fresh: true,
       }).promise;
       if (res?.length) {
         const b = res[0];
@@ -342,7 +344,7 @@ engine.start(os.cpus().length, poolCount);
 // Первый разбор поднимает пул; прогрев на короткой позиции, чтобы старт процессов не попал в замер.
 await engine.search({ pos: 'startpos', turn: 'w', depth: 8, nodes: 20000, multipv: 1, batch: true }).promise;
 
-console.log(`ChessCoach Desktop Bench | CPU: ${os.cpus()[0]?.model.trim()} (${os.cpus().length} логических) | pool=${engine.pool} | MultiPV=${MPV} | steal=${STEAL} | партий=${batch.length} | прогонов=${RUNS}`);
+console.log(`ChessCoach Desktop Bench | CPU: ${os.cpus()[0]?.model.trim()} (${os.cpus().length} логических) | pool=${engine.pool} | MultiPV=${MPV ?? 'по пресету'} | steal=${STEAL ?? 'по пресету'} | партий=${batch.length} | прогонов=${RUNS}`);
 const results = {
   cpu: os.cpus()[0]?.model.trim(),
   logicalCores: os.cpus().length,

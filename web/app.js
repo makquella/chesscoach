@@ -4,7 +4,7 @@ import { host, Engine } from './engine.js';
 import * as C from './core.js';
 import { cc, connect, openMonth, loadMonth, refresh, KIND, tcText, dayKey } from './chesscom.js';
 import * as Bulk from './bulk.js';
-import { PRESETS, MULTIPV, planWork, fillOnly, refineTargets, runLanes } from './analysis.js';
+import { PRESETS, planWork, fillOnly, refineTargets, runLanes } from './analysis.js';
 import { li, liConnect, liRefresh } from './lichess.js';
 import { maia, LEVELS, nearest, adjustRating, skipMaia, BROWSER } from './maia.js';
 // В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
@@ -301,12 +301,12 @@ async function refine(g, ev) {
   const mvs = C.replay(g), todo = refineTargets(C.finish(g, ev, book).notes, ev);
   const run = running;
   run.fix = todo.length; run.fixed = 0;
-  const pr = PRESETS.normal;
+  const pr = PRESETS.normal, mpv = (PRESETS[db.preset] || PRESETS.normal).mpv;
   const runOne = async i => {
     if (run.stop) return;
     run.at = i;
     scheduleAnalysisUi(g.id);
-    const res = await trackJob(engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: pr.depth, movetime: pr.ms, nodes: pr.nodes, multipv: MULTIPV, batch: true, fresh: true }));
+    const res = await trackJob(engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: pr.depth, movetime: pr.ms, nodes: pr.nodes, multipv: mpv, batch: true, fresh: true }));
     if (run.stop) return;
     if (res?.length) { const b = res[0]; ev[i] = { ...(b.mate != null ? { mate: b.mate } : { cp: b.cp }), lines: res, only: ev[i].only }; }
     run.fixed++;
@@ -338,7 +338,7 @@ async function analyse(g, preset) {
     run.i++;
     scheduleAnalysisUi(g.id);
   };
-  await runLanes(work, engine.pool, runItem, { stopped: () => run.stop });
+  await runLanes(work, engine.pool, runItem, { steal: pr.steal, stopped: () => run.stop });
   if (run.stop) return null;
   const rest = fillOnly(g, pr, mvs, run.ev, only, () => { run.i++; scheduleAnalysisUi(g.id); });
   if (engine.pool > 1) await Promise.all(rest.map(item => runItem(item)));

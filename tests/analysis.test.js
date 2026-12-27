@@ -1,16 +1,17 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../web/core.js';
-import { PRESETS, MULTIPV, planWork, fillOnly, refineTargets, runLanes } from '../web/analysis.js';
+import { PRESETS, planWork, fillOnly, refineTargets, runLanes } from '../web/analysis.js';
 
 const OPERA = `[Event "Opera"]\n[White "Morphy"]\n[Black "Duke"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`;
 const tick = () => new Promise(r => setTimeout(r, 0));
 
 describe('analysis: plan', () => {
-  it('asks for two lines in real positions and one in book or forced ones', () => {
+  it('asks for two lines on normal and three on smaller presets, one in book or forced positions', () => {
     const g = C.parseGame(OPERA), book = { [C.epd(C.replay(g)[0].after)]: ['C41', 'Королевская пешка'] };
     const { work, ev, n } = planWork(g, book, PRESETS.normal);
-    assert.equal(MULTIPV, 2);
+    assert.equal(PRESETS.normal.mpv, 2); assert.equal(PRESETS.fast.mpv, 3); assert.equal(PRESETS.phone.mpv, 3);
+    assert.ok(PRESETS.normal.steal && !PRESETS.fast.steal);
     assert.ok(ev[n]?.mate != null || ev[n]?.wp != null, 'мат в конце оценён без движка');
     assert.ok(work.every(x => x.mpv === (x.depth === PRESETS.normal.depth ? 2 : 1)));
     assert.deepEqual(work.map(x => x.i), [...work.map(x => x.i)].sort((a, b) => b - a), 'с конца партии к началу');
@@ -46,12 +47,12 @@ describe('analysis: lanes', () => {
     return { done, byLane };
   }
   it('counts every position once and keeps each chunk contiguous from the end', async () => {
-    const { done, byLane } = await go({});
+    const { done, byLane } = await go({ steal: true });
     assert.deepEqual([...done].sort((a, b) => a - b), work.map(x => x.i).sort((a, b) => a - b));
     for (const chunks of byLane.values()) for (const c of chunks) c.forEach((x, k) => k && assert.equal(x, c[k - 1] - 1));
   });
   it('takes over half of the busiest chunk when a process runs dry', async () => {
-    const steal = await go({}), still = await go({ steal: false });
+    const steal = await go({ steal: true }), still = await go({});
     const chunks = m => [...m.byLane.values()].reduce((s, c) => s + c.length, 0);
     assert.equal(chunks(still), 4);
     assert.ok(chunks(steal) > 4, 'был перехват');

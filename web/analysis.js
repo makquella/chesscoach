@@ -7,16 +7,19 @@ import * as C from './core.js';
 // пул однопоточных процессов в программе для Windows — числом узлов (nodes): так каждый процесс доходит до глубины
 // на любом процессоре, а результат одинаков от запуска к запуску.
 // phone — умолчание веб-версии: телефону глубокий проход слишком долгий, ошибки потом уточняются точнее (refine).
+// mpv — сколько лучших ходов считать. Разбору нужны два: второй — для «Единственного хода», бриллиантов, сложности
+// позиции и тренажёра расчёта; третий стоит почти столько же, сколько первые два вместе.
+// steal — перехват работы между процессами пула (см. runLanes).
+// По стенду (tools/bench) на «Обычно» два варианта и перехват дают −45% времени без потери качества.
+// На «Быстро» оба шага снижали совпадение оценок с эталоном (на 2–3 пункта), поэтому мелкие пресеты остались как были;
+// «Глубоко» стендом не мерили.
 export const PRESETS = {
-  phone:  { name: 'Телефон', depth: 14, ms: 300, nodes: 400000 },
-  fast:   { name: 'Быстро',  depth: 16, ms: 400, nodes: 800000 },
-  normal: { name: 'Обычно',  depth: 18, ms: 1000, nodes: 2000000 },
-  deep:   { name: 'Глубоко', depth: 22, ms: 3000, nodes: 12000000 },
+  phone:  { name: 'Телефон', depth: 14, ms: 300, nodes: 400000, mpv: 3, steal: false },
+  fast:   { name: 'Быстро',  depth: 16, ms: 400, nodes: 800000, mpv: 3, steal: false },
+  normal: { name: 'Обычно',  depth: 18, ms: 1000, nodes: 2000000, mpv: 2, steal: true },
+  deep:   { name: 'Глубоко', depth: 22, ms: 3000, nodes: 12000000, mpv: 3, steal: false },
 };
 export const SHALLOW_DEPTH = 12, SHALLOW_NODES = 200000;
-// Разбору нужны два лучших хода: второй — для «Единственного хода», бриллиантов, сложности позиции и тренажёра
-// расчёта. Третий нигде не используется, а стоит почти столько же, сколько первые два вместе.
-export const MULTIPV = 2;
 // Кусок меньше этого не делится: каждый перехват — это старт с пустым хешем.
 export const MIN_STEAL = 4;
 
@@ -24,7 +27,7 @@ const posOf = (g, i) => `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).
 
 // Позиции партии с конца к началу. ev получает готовые оценки конечных позиций.
 // work — позиции для движка, only — позиции с единственным ходом (их оценка берётся из следующей).
-export function planWork(g, book, pr, { mpv = MULTIPV } = {}) {
+export function planWork(g, book, pr, { mpv = pr.mpv || 3 } = {}) {
   const mvs = C.replay(g), n = mvs.length, ch = new Chess(g.start), ev = [], work = [], only = [];
   let bookEnd = 0, ended = 0;
   while (bookEnd < n && book[C.epd(mvs[bookEnd].after)] !== undefined) bookEnd++;
@@ -77,7 +80,7 @@ export function refineTargets(notes, ev, limit = 12) {
 // в поздних позициях остаётся в его хеше. Освободившийся процесс забирает у самого загруженного дальнюю половину
 // оставшегося куска (тоже непрерывную) — без этого быстрые куски ждут медленный, а часть процессов простаивает.
 // run(item, lane, fresh) считает одну позицию; fresh — начало куска (сбросить хеш).
-export async function runLanes(work, lanes, run, { steal = true, stopped = () => false, minSteal = MIN_STEAL } = {}) {
+export async function runLanes(work, lanes, run, { steal = false, stopped = () => false, minSteal = MIN_STEAL } = {}) {
   if (lanes <= 1) { for (const item of work) { if (stopped()) return; await run(item, null, true); } return; }
   const parts = Array.from({ length: lanes }, (_, k) => ({ items: work.slice(Math.floor(k * work.length / lanes), Math.floor((k + 1) * work.length / lanes)), at: 0 }));
   const take = p => {
