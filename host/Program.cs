@@ -9,6 +9,7 @@ using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -150,6 +151,7 @@ class MainForm : Form
     readonly Dictionary<string, Process> engines = new Dictionary<string, Process>();
     readonly Dictionary<string, List<string>> pendingStdin = new Dictionary<string, List<string>>();
     readonly Dictionary<string, int> startSeq = new Dictionary<string, int>();
+    int stopAllEpoch = 0;
     readonly object saveLock = new object();
     readonly Dictionary<string, string> pendingGames = new Dictionary<string, string>();
     IntPtr jobHandle = IntPtr.Zero;
@@ -272,29 +274,73 @@ class MainForm : Form
             "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'");
     }
 
+    static Stream EnsureSeekable(Stream r)
+    {
+        if (r.CanSeek) return r;
+        var ms = new MemoryStream();
+        r.CopyTo(ms);
+        ms.Position = 0;
+        r.Dispose();
+        return ms;
+    }
+
+    static string ComputeStreamSha256(Stream s)
+    {
+        using (var sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(s);
+            var sb = new StringBuilder(hash.Length * 2);
+            for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+            return sb.ToString();
+        }
+    }
+
+    static bool FileMatchesHash(string target, long expectedSize, string shaHex)
+    {
+        string hashFile = target + ".sha256";
+        if (!File.Exists(target) || new FileInfo(target).Length != expectedSize) return false;
+        if (!File.Exists(hashFile)) return false;
+        try { return File.ReadAllText(hashFile, Encoding.ASCII).Trim() == shaHex; }
+        catch { return false; }
+    }
+
     static void UnpackRaw(string res, string target, bool sameBuild)
     {
-        using (Stream r = Program.Res(res))
+        using (Stream r = EnsureSeekable(Program.Res(res)))
         {
-            if (sameBuild && File.Exists(target) && new FileInfo(target).Length == r.Length) return;
+            string hashFile = target + ".sha256";
+            if (sameBuild && File.Exists(target) && new FileInfo(target).Length == r.Length && File.Exists(hashFile)) return;
+            r.Position = 0;
+            string shaHex = ComputeStreamSha256(r);
+            if (FileMatchesHash(target, r.Length, shaHex)) return;
+            r.Position = 0;
             string tmp = target + ".tmp";
             using (var f = File.Create(tmp)) r.CopyTo(f);
             ReplaceFile(tmp, target);
+            File.WriteAllText(hashFile, shaHex, Encoding.ASCII);
         }
     }
 
     static void Unpack(string res, string target, bool sameBuild)
     {
         string tmp = target + ".tmp";
-        using (Stream r = Program.Res(res))
+        string hashFile = target + ".sha256";
+        using (Stream r = EnsureSeekable(Program.Res(res)))
         {
             var br = new BinaryReader(r);
             long size = br.ReadInt64();
-            if (sameBuild && File.Exists(target) && new FileInfo(target).Length == size) return;
+            if (sameBuild && File.Exists(target) && new FileInfo(target).Length == size && File.Exists(hashFile)) return;
+            r.Position = 0;
+            string shaHex = ComputeStreamSha256(r);
+            if (FileMatchesHash(target, size, shaHex)) return;
+            r.Position = 8;
             using (var gz = new GZipStream(r, CompressionMode.Decompress))
             using (var f = File.Create(tmp)) gz.CopyTo(f);
         }
         ReplaceFile(tmp, target);
+        // Пишем контрольную сумму уже после успешной замены целевого файла.
+        using (Stream r2 = EnsureSeekable(Program.Res(res)))
+            File.WriteAllText(hashFile, ComputeStreamSha256(r2), Encoding.ASCII);
     }
 
     static void ReplaceFile(string tmp, string target)
@@ -324,7 +370,7 @@ class MainForm : Form
                 Send("env " + Environment.ProcessorCount + " " + pool);
                 Task.Run((Action)LoadAndSendInitialData);
             }
-            else if (cmd == "engine") StartEngineDeferred("sf", Path.Combine(bin, "stockfish-19.exe"), "", "uci ", "exit", true, false);
+            else if (cmd == "engine") StartEngineAsync("sf", Path.Combine(bin, "stockfish-19.exe"), "", "uci ", "exit", true, false);
             else if (cmd == "uci") Write("sf", arg);
             else if (cmd == "enginew") StartPoolWorker(arg);
             else if (cmd == "uciw") WritePoolWorker(arg);
@@ -445,40 +491,71 @@ class MainForm : Form
     static readonly Regex safeGameId = new Regex("^[A-Za-z0-9_-]{1,100}\\z");
     static bool LooksComplete(string s) { s = s.Trim(); return s.StartsWith("{") && s.EndsWith("}"); }
 
+    const int InitialChunkMaxFiles = 12;
+    const int InitialChunkMaxChars = 512 * 1024;
+
     void LoadAndSendInitialData()
     {
-        var gameMsgs = new List<string>();
         if (Directory.Exists(gamesDir))
         {
+            var chunk = new List<string>(InitialChunkMaxFiles);
+            int chunkChars = 0;
             foreach (string f in Directory.GetFiles(gamesDir, "*.json"))
             {
+                if (IsDisposed) return;
                 string id = Path.GetFileNameWithoutExtension(f);
                 if (!safeGameId.IsMatch(id)) continue;
                 try
                 {
                     string s = File.ReadAllText(f, Encoding.UTF8);
-                    if (LooksComplete(s)) gameMsgs.Add("gamean " + id + " " + s);
+                    if (!LooksComplete(s)) continue;
+                    string msg = "gamean " + id + " " + s;
+                    chunk.Add(msg);
+                    chunkChars += msg.Length;
+                    if (chunk.Count >= InitialChunkMaxFiles || chunkChars >= InitialChunkMaxChars)
+                    {
+                        if (!PostChunkAndWait(chunk)) return;
+                        chunk = new List<string>(InitialChunkMaxFiles);
+                        chunkChars = 0;
+                        Thread.Sleep(5);
+                    }
                 }
                 catch { }
             }
+            if (chunk.Count > 0 && !PostChunkAndWait(chunk)) return;
         }
-        string data = "data " + LoadData();
-        PostRawBatch(gameMsgs, data);
+        if (IsDisposed) return;
+        PostRaw("data " + LoadData());
     }
 
-    void PostRawBatch(List<string> gameMsgs, string finalMsg)
+    bool PostChunkAndWait(List<string> msgs)
     {
-        if (IsDisposed || !IsHandleCreated) return;
-        try
+        if (IsDisposed || !IsHandleCreated) return false;
+        using (var done = new ManualResetEventSlim(false))
         {
-            BeginInvoke((Action)delegate
+            bool sent = false;
+            try
             {
-                if (IsDisposed) return;
-                foreach (string m in gameMsgs) Send(m);
-                Send(finalMsg);
-            });
+                BeginInvoke((Action)delegate
+                {
+                    try
+                    {
+                        if (!IsDisposed)
+                        {
+                            foreach (string m in msgs) Send(m);
+                            sent = true;
+                        }
+                    }
+                    finally { try { done.Set(); } catch (ObjectDisposedException) { } }
+                });
+            }
+            catch (InvalidOperationException) { return false; }
+            while (!done.Wait(200))
+            {
+                if (IsDisposed) return false;
+            }
+            return sent;
         }
-        catch (InvalidOperationException) { }
     }
 
     string LoadData()
@@ -617,7 +694,7 @@ class MainForm : Form
     void StartMaia(string arg)
     {
         string[] p = arg.Split(' ');
-        StartEngineDeferred("maia", Path.Combine(bin, "lc0", "lc0.exe"),
+        StartEngineAsync("maia", Path.Combine(bin, "lc0", "lc0.exe"),
             "--backend=" + (p[0] == "gpu" ? "onnx-dml" : "onnx-cpu") + " --verbose-move-stats --policy-softmax-temp=1.0 --weights=\"" + Net(p[1]) + "\"", "maiauci ", "maiaexit", false, false);
     }
 
@@ -631,7 +708,7 @@ class MainForm : Form
     {
         string id = arg.Trim();
         if (!ValidWorkerId(id)) throw new ArgumentException("неверный номер процесса движка");
-        StartEngineDeferred("sf" + id, Path.Combine(bin, "stockfish-19.exe"), "", "uciw " + id + " ", "exitw " + id, true, true);
+        StartEngineAsync("sf" + id, Path.Combine(bin, "stockfish-19.exe"), "", "uciw " + id + " ", "exitw " + id, true, true);
     }
 
     void StopPoolWorker(string arg)
@@ -650,53 +727,88 @@ class MainForm : Form
         Write("sf" + id, line);
     }
 
-    void StartEngineDeferred(string tag, string exe, string args, string prefix, string exit, bool filterUci, bool bufferPoolInfo)
+    // Запуск процесса вынесен в фоновый поток: если Defender сканирует новый exe, окно не подвисает.
+    void StartEngineAsync(string tag, string exe, string args, string prefix, string exit, bool filterUci, bool bufferPoolInfo)
     {
-        if (unpackTask == null || unpackTask.IsCompleted)
-        {
-            if (unpackTask != null && unpackTask.IsFaulted)
-                throw unpackTask.Exception.InnerException ?? unpackTask.Exception;
-            StartEngine(tag, exe, args, prefix, exit, filterUci, bufferPoolInfo);
-            return;
-        }
         StopEngine(tag);
         int seq;
         startSeq.TryGetValue(tag, out seq);
-        seq++;
-        startSeq[tag] = seq;
+        int epoch = stopAllEpoch;
         pendingStdin[tag] = new List<string>();
-        unpackTask.ContinueWith(delegate(Task ut)
+        Task ut = unpackTask;
+        IntPtr job = jobHandle;
+
+        Task.Run((Action)delegate
         {
-            if (IsDisposed || !IsHandleCreated) return;
+            if (ut != null)
+            {
+                try { ut.Wait(); }
+                catch (AggregateException aex)
+                {
+                    Exception ex = aex.InnerException ?? aex;
+                    PostStartFailure(tag, seq, epoch, exit + " " + ex.Message);
+                    return;
+                }
+            }
+
+            Process p = null;
+            try
+            {
+                p = new Process();
+                p.StartInfo = new ProcessStartInfo(exe, args)
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) };
+                p.Start();
+                if (job != IntPtr.Zero) try { AssignProcessToJobObject(job, p.Handle); } catch { }
+                try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+            }
+            catch (Exception ex)
+            {
+                if (p != null) { try { p.Dispose(); } catch { } }
+                PostStartFailure(tag, seq, epoch, exit + " " + ex.Message);
+                return;
+            }
+
+            if (IsDisposed || !IsHandleCreated)
+            {
+                KillProcess(p);
+                return;
+            }
             try
             {
                 BeginInvoke((Action)delegate
                 {
-                    if (IsDisposed) return;
                     int curSeq;
                     startSeq.TryGetValue(tag, out curSeq);
-                    if (curSeq != seq) return;
-                    List<string> queued;
-                    pendingStdin.TryGetValue(tag, out queued);
-                    pendingStdin.Remove(tag);
-                    if (ut.IsFaulted)
+                    if (IsDisposed || stopAllEpoch != epoch || curSeq != seq)
                     {
-                        Exception ex = ut.Exception.InnerException ?? ut.Exception;
-                        Send(exit + " " + ex.Message);
+                        Task.Run((Action)delegate { KillProcess(p); });
                         return;
                     }
-                    try
-                    {
-                        StartEngine(tag, exe, args, prefix, exit, filterUci, bufferPoolInfo);
-                        if (queued != null)
-                            foreach (string cmdLine in queued)
-                                Write(tag, cmdLine);
-                    }
-                    catch (Exception ex) { Send(exit + " " + ex.Message); }
+                    RegisterEngine(tag, p, prefix, exit, filterUci, bufferPoolInfo);
                 });
             }
-            catch (InvalidOperationException) { }
+            catch (InvalidOperationException)
+            {
+                KillProcess(p);
+            }
         });
+    }
+
+    void PostStartFailure(string tag, int seq, int epoch, string msg)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke((Action)delegate
+            {
+                int curSeq;
+                startSeq.TryGetValue(tag, out curSeq);
+                if (IsDisposed || stopAllEpoch != epoch || curSeq != seq) return;
+                pendingStdin.Remove(tag);
+                Send(msg);
+            });
+        }
+        catch (InvalidOperationException) { }
     }
 
     static bool ShouldForwardUci(string line)
@@ -716,15 +828,11 @@ class MainForm : Form
         return 1;
     }
 
-    void StartEngine(string tag, string exe, string args, string prefix, string exit, bool filterUci, bool bufferPoolInfo)
+    void RegisterEngine(string tag, Process p, string prefix, string exit, bool filterUci, bool bufferPoolInfo)
     {
-        StopEngine(tag);
-        var p = new Process();
-        p.StartInfo = new ProcessStartInfo(exe, args)
-        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) };
-        p.Start();
-        if (jobHandle != IntPtr.Zero) try { AssignProcessToJobObject(jobHandle, p.Handle); } catch { }
-        try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+        List<string> queued;
+        pendingStdin.TryGetValue(tag, out queued);
+        pendingStdin.Remove(tag);
         engines[tag] = p;
         var errLines = new Queue<string>();
         var errLock = new object();
@@ -790,6 +898,24 @@ class MainForm : Form
             Post(tag, p, lastErr.Length > 0 ? exit + " " + lastErr : exit);
         });
         t.IsBackground = true; t.Start();
+        if (queued != null && queued.Count > 0)
+        {
+            try
+            {
+                foreach (string cmdLine in queued)
+                {
+                    if (p.HasExited) break;
+                    p.StandardInput.WriteLine(cmdLine);
+                }
+                if (!p.HasExited) p.StandardInput.Flush();
+            }
+            catch { }
+        }
+    }
+
+    static void KillProcess(Process p)
+    {
+        try { p.StandardInput.WriteLine("quit"); p.StandardInput.Close(); if (!p.WaitForExit(500)) p.Kill(); } catch { }
     }
 
     void Write(string tag, string line)
@@ -832,11 +958,12 @@ class MainForm : Form
         Process p;
         if (!engines.TryGetValue(tag, out p)) return;
         engines.Remove(tag);
-        try { p.StandardInput.WriteLine("quit"); p.StandardInput.Close(); if (!p.WaitForExit(500)) p.Kill(); } catch { }
+        Task.Run((Action)delegate { KillProcess(p); });
     }
 
     void StopAllEngines()
     {
+        stopAllEpoch++;
         pendingStdin.Clear();
         var list = new List<Process>(engines.Values);
         engines.Clear();
