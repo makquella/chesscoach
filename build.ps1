@@ -43,6 +43,6 @@ if ($Version -match '^v?(\d+)\.(\d+)\.(\d+)$') {
 }
 [IO.File]::WriteAllText("$obj\Version.cs", ($verLines -join "`r`n") + "`r`n", [Text.UTF8Encoding]::new($false))
 
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @a "$root\host\Program.cs" "$root\host\Updater.cs" "$obj\Version.cs"
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @a "$root\host\Program.cs" "$root\host\Updater.cs" "$root\host\WindowBounds.cs" "$obj\Version.cs"
 if ($LASTEXITCODE) { throw 'csc: ошибка сборки' }
 "{0}  {1:N1} МБ  ({2})" -f $Out, ((Get-Item $Out).Length / 1MB), $Version

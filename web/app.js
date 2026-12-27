@@ -26,6 +26,7 @@ import * as Xai from './xai.js';
 import * as AiCoach from './aicoach.js';
 import * as Backup from './backup.js';
 import * as Updater from './updater.js';
+import * as Titlebar from './titlebar.js';
 import * as Proof from './proof.js';
 import * as Progress from './progress.js';
 import * as Today from './today.js';
@@ -114,6 +115,7 @@ const sendSave = () => {
 const save = () => { clearTimeout(saveT); saveT = setTimeout(sendSave, 250); };
 const flushSave = () => { if (saveT) { clearTimeout(saveT); sendSave(); } };
 Updater.init({ host, flushSave, isBrowser: BROWSER });
+Titlebar.init({ host, isBrowser: BROWSER });
 let toastT;
 function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 4200); }
 const engine = new Engine(m => toast('Движок не запустился: ' + m));

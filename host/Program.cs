@@ -182,6 +182,60 @@ class MainForm : Form
 {
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+    [DllImport("dwmapi.dll")]
+    static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
+    [DllImport("user32.dll")]
+    static extern bool IsZoomed(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    static extern int GetSystemMetrics(int nIndex);
+    [DllImport("user32.dll")]
+    static extern int GetSystemMetricsForDpi(int nIndex, uint dpi);
+    [DllImport("user32.dll")]
+    static extern uint GetDpiForWindow(IntPtr hWnd);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MARGINS
+    {
+        public int cxLeftWidth;
+        public int cxRightWidth;
+        public int cyTopHeight;
+        public int cyBottomHeight;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct NCCALCSIZE_PARAMS
+    {
+        public RECT rgrc0;
+        public RECT rgrc1;
+        public RECT rgrc2;
+        public IntPtr lppos;
+    }
+
+    const int WM_SIZE = 0x0005;
+    const int WM_NCCALCSIZE = 0x0083;
+    const int WM_NCHITTEST = 0x0084;
+    const int HTCLIENT = 1;
+    const int HTCAPTION = 2;
+    const int HTTOP = 12;
+    const int HTTOPLEFT = 13;
+    const int HTTOPRIGHT = 14;
+    const int SM_CXSIZEFRAME = 32;
+    const int SM_CYSIZEFRAME = 33;
+    const int SM_CXPADDEDBORDER = 92;
+    const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    const int DWMWA_CAPTION_COLOR = 35;
+    const int DWMWA_TEXT_COLOR = 36;
+    const int DWMWCP_ROUND = 2;
 
     // Win32 Job Object с KILL_ON_JOB_CLOSE: при любом падении или снятии ChessCoach.exe ОС сама завершает все движки.
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
@@ -278,6 +332,12 @@ class MainForm : Form
     bool saving = false;
     Task saveTask = null;
     string mode = "auto"; bool dark;
+    bool startMaximized = false;
+    bool boundsReady = false;
+    bool lastMaximizedSent = false;
+    bool winStateInit = false;
+    int lastTopPadSent = -1;
+    Rectangle lastNormalBounds = Rectangle.Empty;
 
     public MainForm()
     {
@@ -286,6 +346,7 @@ class MainForm : Form
         updTimer.Interval = 15 * 60 * 1000;
         updTimer.Tick += delegate { Task ignored = updater.CheckAsync(false); };
 
+        SetStyle(ControlStyles.ResizeRedraw, true);
         Text = "Chess Coach";
         if (File.Exists(themeFile)) mode = File.ReadAllText(themeFile).Trim();
         dark = mode == "black" || (mode != "white" && SystemDark());
@@ -293,9 +354,26 @@ class MainForm : Form
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Rectangle wa = Screen.PrimaryScreen.WorkingArea;
         float k; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
-        Size = new Size(Math.Min((int)(1360 * k), wa.Width), Math.Min((int)(860 * k), wa.Height));
         MinimumSize = new Size(Math.Min((int)(940 * k), wa.Width), Math.Min((int)(620 * k), wa.Height));
-        StartPosition = FormStartPosition.CenterScreen;
+
+        Screen[] screens = Screen.AllScreens;
+        var workAreas = new Rectangle[screens.Length];
+        for (int i = 0; i < screens.Length; i++) workAreas[i] = screens[i].WorkingArea;
+        WindowPlacement saved;
+        if (WindowBoundsStore.TryLoad(Program.DataDir, workAreas, MinimumSize, out saved))
+        {
+            StartPosition = FormStartPosition.Manual;
+            Bounds = new Rectangle(saved.X, saved.Y, saved.Width, saved.Height);
+            lastNormalBounds = Bounds;
+            startMaximized = saved.Maximized;
+        }
+        else
+        {
+            Size = new Size(Math.Min((int)(1360 * k), wa.Width), Math.Min((int)(860 * k), wa.Height));
+            StartPosition = FormStartPosition.CenterScreen;
+        }
+
+        UpdateTopResizePadding();
         view.Dock = DockStyle.Fill;
         view.DefaultBackgroundColor = BackColor;
         Controls.Add(view);
@@ -305,9 +383,27 @@ class MainForm : Form
             catch (WebView2RuntimeNotFoundException) { Fatal("Не найден Microsoft Edge WebView2 Runtime. Установите его с сайта Microsoft и запустите программу снова."); }
             catch (Exception ex) { Fatal(ex.Message); }
         };
+        Shown += delegate
+        {
+            boundsReady = true;
+            if (startMaximized) WindowState = FormWindowState.Maximized;
+            else lastNormalBounds = Bounds;
+            UpdateTopResizePadding();
+            SendWindowState();
+        };
+        ResizeEnd += delegate
+        {
+            if (boundsReady && WindowState == FormWindowState.Normal) lastNormalBounds = Bounds;
+        };
+        Move += delegate
+        {
+            if (boundsReady && WindowState == FormWindowState.Normal) lastNormalBounds = Bounds;
+        };
         FormClosing += delegate
         {
             updTimer.Stop();
+            Rectangle saveBounds = (WindowState == FormWindowState.Normal) ? Bounds : lastNormalBounds;
+            WindowBoundsStore.Save(Program.DataDir, saveBounds, WindowState == FormWindowState.Maximized);
             Task t;
             lock (saveLock) { t = saveTask; }
             if (t != null) try { t.Wait(5000); } catch { }
@@ -327,15 +423,191 @@ class MainForm : Form
         return v is int && (int)v == 0;
     }
     Color PageColor() { return dark ? Color.FromArgb(13, 13, 14) : Color.FromArgb(251, 251, 250); }
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); PaintFrame(); }
-    // Заголовок окна красится в цвет страницы (Windows 11; на старых версиях вызов просто не сработает).
+    Color InkColor() { return dark ? Color.FromArgb(251, 251, 250) : Color.FromArgb(13, 13, 14); }
+
+    uint GetWindowDpi()
+    {
+        if (IsHandleCreated)
+        {
+            try
+            {
+                uint d = GetDpiForWindow(Handle);
+                if (d >= 72 && d <= 480) return d;
+            }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+        }
+        try { return (uint)Math.Max(96, DeviceDpi); }
+        catch { return 96; }
+    }
+
+    int GetMetricForDpi(int index, uint dpi)
+    {
+        try { return GetSystemMetricsForDpi(index, dpi); }
+        catch (EntryPointNotFoundException) { return GetSystemMetrics(index); }
+        catch (DllNotFoundException) { return GetSystemMetrics(index); }
+    }
+
+    int GetFrameX()
+    {
+        uint dpi = GetWindowDpi();
+        return GetMetricForDpi(SM_CXSIZEFRAME, dpi) + GetMetricForDpi(SM_CXPADDEDBORDER, dpi);
+    }
+
+    int GetFrameY()
+    {
+        uint dpi = GetWindowDpi();
+        return GetMetricForDpi(SM_CYSIZEFRAME, dpi) + GetMetricForDpi(SM_CXPADDEDBORDER, dpi);
+    }
+
+    bool IsNativeMaximized()
+    {
+        return IsHandleCreated ? IsZoomed(Handle) : startMaximized;
+    }
+
+    int GetTopResizePadPx()
+    {
+        if (IsNativeMaximized()) return 0;
+        return Math.Max(4, (int)Math.Round(5f * (GetWindowDpi() / 96f)));
+    }
+
+    int GetTopResizePadCss()
+    {
+        int px = GetTopResizePadPx();
+        if (px <= 0) return 0;
+        return Math.Max(4, (int)Math.Round(px / (GetWindowDpi() / 96f)));
+    }
+
+    void UpdateTopResizePadding()
+    {
+        int top = GetTopResizePadPx();
+        if (Padding.Top != top || Padding.Left != 0 || Padding.Right != 0 || Padding.Bottom != 0)
+        {
+            Padding = new Padding(0, top, 0, 0);
+            Invalidate();
+        }
+    }
+
+    void SendWindowState()
+    {
+        if (view.CoreWebView2 == null) return;
+        bool isMax = IsNativeMaximized();
+        int topCss = GetTopResizePadCss();
+        lastMaximizedSent = isMax;
+        lastTopPadSent = topCss;
+        winStateInit = true;
+        Send("winstate " + (isMax ? "max " : "normal ") + topCss);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        PaintFrame();
+        UpdateTopResizePadding();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        int top = Padding.Top;
+        if (top <= 0) return;
+        float scale = GetWindowDpi() / 96f;
+        using (var bg = new SolidBrush(PageColor()))
+            e.Graphics.FillRectangle(bg, 0, 0, ClientSize.Width, top);
+        if (ClientSize.Width > 700 * scale)
+        {
+            int logoW = (int)Math.Round(56f * scale);
+            using (var ink = new SolidBrush(InkColor()))
+                e.Graphics.FillRectangle(ink, 0, 0, logoW, top);
+        }
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UpdateTopResizePadding();
+        if (boundsReady && WindowState == FormWindowState.Normal) lastNormalBounds = Bounds;
+        bool isMax = IsNativeMaximized();
+        int topCss = GetTopResizePadCss();
+        if (!winStateInit || isMax != lastMaximizedSent || topCss != lastTopPadSent)
+            SendWindowState();
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
+        {
+            var nc = (NCCALCSIZE_PARAMS)Marshal.PtrToStructure(m.LParam, typeof(NCCALCSIZE_PARAMS));
+            int fx = GetFrameX();
+            int fy = GetFrameY();
+            if (IsZoomed(Handle))
+            {
+                nc.rgrc0.Left += fx;
+                nc.rgrc0.Right -= fx;
+                nc.rgrc0.Top += fy;
+                nc.rgrc0.Bottom -= fy;
+            }
+            else
+            {
+                nc.rgrc0.Left += fx;
+                nc.rgrc0.Right -= fx;
+                nc.rgrc0.Bottom -= fy;
+            }
+            Marshal.StructureToPtr(nc, m.LParam, false);
+            m.Result = IntPtr.Zero;
+            return;
+        }
+        if (m.Msg == WM_SIZE)
+        {
+            base.WndProc(ref m);
+            UpdateTopResizePadding();
+            return;
+        }
+        if (m.Msg == WM_NCHITTEST)
+        {
+            base.WndProc(ref m);
+            if ((int)m.Result == HTCLIENT)
+            {
+                long lp = m.LParam.ToInt64();
+                int sx = (short)(lp & 0xFFFF);
+                int sy = (short)((lp >> 16) & 0xFFFF);
+                Point pt = PointToClient(new Point(sx, sy));
+                float scale = GetWindowDpi() / 96f;
+                if (!IsZoomed(Handle))
+                {
+                    int topPad = Padding.Top;
+                    int corner = Math.Max(10, (int)Math.Round(12f * scale));
+                    if (pt.Y >= 0 && pt.Y < topPad)
+                    {
+                        if (pt.X < corner) m.Result = (IntPtr)HTTOPLEFT;
+                        else if (pt.X >= ClientSize.Width - corner) m.Result = (IntPtr)HTTOPRIGHT;
+                        else m.Result = (IntPtr)HTTOP;
+                        return;
+                    }
+                }
+                int headerH = (int)Math.Round(56f * scale);
+                if (pt.Y >= 0 && pt.Y < headerH)
+                {
+                    m.Result = (IntPtr)HTCAPTION;
+                    return;
+                }
+            }
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    // Заголовок окна и рамка красятся в цвет страницы (Windows 11; на старых версиях лишние атрибуты игнорируются).
     void PaintFrame()
     {
         Color c = PageColor(), t = dark ? Color.White : Color.Black;
-        int d = dark ? 1 : 0, bg = ColorTranslator.ToWin32(c), fg = ColorTranslator.ToWin32(t);
-        DwmSetWindowAttribute(Handle, 20, ref d, 4);
-        DwmSetWindowAttribute(Handle, 35, ref bg, 4);
-        DwmSetWindowAttribute(Handle, 36, ref fg, 4);
+        int d = dark ? 1 : 0, bg = ColorTranslator.ToWin32(c), fg = ColorTranslator.ToWin32(t), round = DWMWCP_ROUND;
+        DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref d, 4);
+        DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
+        DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref bg, 4);
+        DwmSetWindowAttribute(Handle, DWMWA_TEXT_COLOR, ref fg, 4);
+        var margins = new MARGINS { cxLeftWidth = 0, cxRightWidth = 0, cyTopHeight = 1, cyBottomHeight = 0 };
+        DwmExtendFrameIntoClientArea(Handle, ref margins);
     }
     void SetTheme(string arg)
     {
@@ -343,7 +615,7 @@ class MainForm : Form
         if (p.Length != 2) return;
         dark = p[1] == "black";
         if (p[0] != mode || !File.Exists(themeFile)) { mode = p[0]; File.WriteAllText(themeFile, mode); }
-        BackColor = PageColor(); view.DefaultBackgroundColor = BackColor; PaintFrame();
+        BackColor = PageColor(); view.DefaultBackgroundColor = BackColor; PaintFrame(); Invalidate();
     }
 
     void Fatal(string msg) { MessageBox.Show(this, msg, "Chess Coach", MessageBoxButtons.OK, MessageBoxIcon.Error); Close(); }
@@ -366,12 +638,13 @@ class MainForm : Form
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.IsReputationCheckingRequired = false;
+        try { core.Settings.IsNonClientRegionSupportEnabled = true; } catch { }
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += delegate(object s, CoreWebView2WebResourceRequestedEventArgs e) { e.Response = Serve(env, e.Request.Uri); };
         core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e) { if (!e.Uri.StartsWith(Origin)) e.Cancel = true; };
         core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; };
         core.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs e) { OnMessage(e.TryGetWebMessageAsString()); };
-        core.Navigate(Origin + "index.html?" + (dark ? "black" : "white"));
+        core.Navigate(Origin + "index.html?" + (dark ? "black" : "white") + (startMaximized ? "&max" : ""));
     }
 
     void UnpackHeavyResources(string mvidFile, string curMvid, bool sameBuild)
@@ -493,6 +766,7 @@ class MainForm : Form
             {
                 int pool = Math.Min(8, Math.Max(1, Environment.ProcessorCount - 2));
                 Send("env " + Environment.ProcessorCount + " " + pool);
+                SendWindowState();
                 updater.MarkBootSucceeded();
                 Send("upd " + updater.BuildStatusJson());
                 if (!updStarted)
@@ -541,6 +815,9 @@ class MainForm : Form
             else if (cmd == "maia") StartMaia(arg);
             else if (cmd == "maianet") Write("maia", "setoption name WeightsFile value " + Net(arg));
             else if (cmd == "maiauci") Write("maia", arg);
+            else if (cmd == "winmin") WindowState = FormWindowState.Minimized;
+            else if (cmd == "winmax") WindowState = (WindowState == FormWindowState.Maximized) ? FormWindowState.Normal : FormWindowState.Maximized;
+            else if (cmd == "winclose") Close();
             else if (cmd == "theme") SetTheme(arg);
             else if (cmd == "cc") FetchChessCom(arg);
             else if (cmd == "li") FetchLichess(arg);
