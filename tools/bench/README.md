@@ -35,3 +35,15 @@ node tools/bench/bench.mjs --presets normal --games 5 --runs 1 --skip-exe --skip
 ```powershell
 node tools/bench/build-ref.mjs
 ```
+
+## Запуск программы
+
+`startup.mjs` меряет настоящий `ChessCoach.exe`: сколько времени проходит до первого кадра (заставки) и до готового интерфейса, в обычный и в новый день, и какой была самая долгая задача главного потока (пока она идёт, окно не отвечает). Работает на копии данных во временной папке, твоя папка `ChessCoach` не меняется.
+
+```powershell
+./build.ps1
+# На копии своих партий
+node tools/bench/startup.mjs
+# На учебной базе из 281 партии (её делает startup-db.mjs)
+node tools/bench/startup.mjs --synthetic 281
+```

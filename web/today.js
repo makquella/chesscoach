@@ -18,14 +18,29 @@ export function clearFlow() { flow = null; }
 export function mark(k) { const d = D.db().days[today()] ||= {}; d[k] = (d[k] || 0) + 1; D.save(); }
 
 // Вариант дебюта и эндшпиль выбираются утром и до вечера не меняются.
-export function plan() {
-  const db = D.db(), P = db.plan, endings = D.endings(), okE = P && endings.some(e => e.id === P.e);
-  if (P?.d === today() && okE) return P;
+const isReady = (P, endings) => P?.d === today() && endings.some(e => e.id === P.e);
+const begun = () => D.courses.find(c => c.lines.some((l, k) => D.opState(c, k) !== 'new') && D.nextLine(c) != null);
+// weakest — откуда взять самый слабый дебют: по умолчанию считаем на месте.
+export function plan(weakest = D.weakest) {
+  const db = D.db(), P = db.plan, endings = D.endings();
+  if (isReady(P, endings)) return P;
   const due = D.dueLines()[0], COURSES = D.courses;
-  const c = due?.c || COURSES.find(c => c.lines.some((l, k) => D.opState(c, k) !== 'new') && D.nextLine(c) != null) || D.weakest() || COURSES[0];
+  const c = due?.c || begun() || weakest() || COURSES[0];
   const e = D.dueEndings()[0] || endings.find(p => D.srsState(D.egKey(p)) === 'new') || ENDGAMES[0];
   db.plan = { d: today(), o: P?.d === today() ? P.o : [c.id, due ? due.k : D.nextLine(c) ?? 0], e: e.id }; D.save();
   return db.plan;
+}
+
+// При запуске программы: то же самое, но долгий перебор партий идёт кусками. weakestSoon возвращает промис.
+export async function preparePlan(weakestSoon) {
+  if (isReady(D.db().plan, D.endings())) return;
+  const c = D.dueLines().length || begun() ? null : await weakestSoon();
+  plan(() => c);
+}
+// Партии, позиции из которых рисует первый экран.
+export function firstGames() {
+  const gs = D.db().games.filter(g => g.an && g.hero), e = D.endings().find(e => e.id === D.db().plan?.e);
+  return [...Insights.recentGames(gs), ...gs.filter(g => g.fresh).slice(0, 4), D.duePuzzles()[0]?.g, e?.g].filter(Boolean);
 }
 
 const trained = d => Object.values(D.db().days[d] || {}).some(n => n > 0);

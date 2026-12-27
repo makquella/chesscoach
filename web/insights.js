@@ -171,10 +171,12 @@ export function skillRadar(games, tac) {
   return { axes, weakest, strongest };
 }
 
+// Десять последних партий: по ним считается профиль для цели недели.
+export const recentGames = gs => [...gs].sort((a, b) => (b.ts || b.added || 0) - (a.ts || a.added || 0)).slice(0, 10);
 // 1 измеримая цель недели по главному узкому месту.
 export function weeklyGoal(games, tac) {
   const gs = games.filter(g => g.an && g.hero);
-  const recent = [...gs].sort((a, b) => (b.ts || b.added || 0) - (a.ts || a.added || 0)).slice(0, 10);
+  const recent = recentGames(gs);
   // Пока своих разобранных партий меньше трёх, оценкам по осям не на чем стоять: цель — набрать данные.
   if (gs.length < 3) {
     return {

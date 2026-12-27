@@ -32,6 +32,8 @@ import * as Progress from './progress.js';
 import * as Today from './today.js';
 import * as Endings from './endings-ui.js';
 import * as Play from './play.js';
+import { sliced } from './idle.js';
+import * as DayPlan from './dayplan.js';
 
 const $ = s => document.querySelector(s), main = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -352,12 +354,13 @@ async function analyse(g, preset) {
   else for (const item of rest) { if (run.stop) return null; await runItem(item); }
   return run.stop ? null : run.ev;
 }
+let warming = false; // репертуар ещё считается в фоне: его повторения появятся на вкладке, когда он будет готов
 function jobLabel() {
   const bp = bulkProgress();
   $('#job').textContent = running ? (bp && bulk?.ids.includes(running.id) ? `Разбор всех: ${bp.done + 1} из ${bp.total}, позиция ${running.i} из ${running.n}` : `Разбираю ${running.i} из ${running.n}` + (queue.length ? `, в очереди ${queue.length}` : '')) : '';
   const b = $('#jobbar'); b.classList.toggle('on', !!running); if (running) b.style.setProperty('--p', 100 * running.i / running.n + '%');
   const w = $('.ac.run'); if (w && running) w.textContent = Math.round(100 * running.i / running.n) + '%';
-  $('#due').textContent = duePuzzles().length + dueTacs().length || ''; $('#dueop').textContent = dueLines().length + R.due().length + Traps.due().length || ''; $('#dueeg').textContent = Endings.dueEndings().length || '';
+  $('#due').textContent = duePuzzles().length + dueTacs().length || ''; $('#dueop').textContent = dueLines().length + (warming ? 0 : R.due().length) + Traps.due().length || ''; $('#dueeg').textContent = Endings.dueEndings().length || '';
 }
 
 // ---------- доска ----------
@@ -1438,7 +1441,20 @@ host.on('env', arg => {
   const [cores, pool] = String(arg).trim().split(/\s+/).map(Number);
   engine.start(cores, pool || 1);
 });
+// Программа для Windows считает план и репертуар кусками под заставкой, веб-версия работает как раньше.
+async function warmUp() {
+  await Today.preparePlan(() => sliced(DayPlan.weakestSteps(COURSES, db.games, score, (c, k) => opState(c, k) === 'new')));
+  await sliced(DayPlan.replaySteps(Today.firstGames()));
+}
+function warmRepertoire() {
+  warming = true;
+  setTimeout(() => R.prepare().catch(e => console.error(e)).finally(() => { warming = false; jobLabel(); }));
+}
 host.on('data', async s => {
+  const splash = BROWSER ? null : await import('./splash.js');
+  try { await openData(s, splash); } finally { splash?.finish(); }
+});
+async function openData(s, splash) {
   try { db = { ...db, ...JSON.parse(s) }; } catch { toast('Файл данных повреждён, начинаю с пустой базы'); }
   for (const g of db.games) {
     if (!g.an && pendingAn.has(g.id)) { g.an = pendingAn.get(g.id); g._anSaved = true; }
@@ -1449,9 +1465,15 @@ host.on('data', async s => {
   if (!PRESETS[db.preset]) db.preset = 'normal';
   applyTheme(); maia.use(db.device); sound.on = db.sound; Voice.setOn(db.voice);
   await Promise.all([fetch('book.json').then(r => r.json()).then(b => { book = b; }), T.load()].map(p => p.catch(e => console.error(e))));
-  go(db.ccNick || db.liNick || db.games.some(g => g.an) ? 'today' : 'library'); window.ready = true; lastPoll = Date.now();
+  const first = db.ccNick || db.liNick || db.games.some(g => g.an) ? 'today' : 'library';
+  if (splash) {
+    splash.note('Считаю план на сегодня');
+    if (first === 'today') await warmUp().catch(e => console.error(e)); // не вышло — экран посчитает план сам, как раньше
+    warmRepertoire();
+  }
+  go(first); window.ready = true; lastPoll = Date.now(); performance.mark('ui-ready');
   if (db.ccNick) connect(db.ccNick, ccChanged);
   if (db.liNick) liConnect(db.liNick, ccChanged);
   autoResume(); backfill();
-});
+}
 host.send('hello');
