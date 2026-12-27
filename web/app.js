@@ -4,6 +4,7 @@ import { host, Engine } from './engine.js';
 import * as C from './core.js';
 import { cc, connect, openMonth, loadMonth, refresh, KIND, tcText, dayKey } from './chesscom.js';
 import * as Bulk from './bulk.js';
+import { PRESETS, planWork, fillOnly, refineTargets, runLanes } from './analysis.js';
 import { li, liConnect, liRefresh } from './lichess.js';
 import { maia, LEVELS, nearest, adjustRating, skipMaia, BROWSER } from './maia.js';
 // В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
@@ -35,17 +36,6 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 // Значки фигур в нотации рисуем силуэтами с доски.
 const FG = { '♔': ['k', 'король'], '♕': ['q', 'ферзь'], '♖': ['r', 'ладья'], '♗': ['b', 'слон'], '♘': ['n', 'конь'] };
 const rich = s => esc(s).replace(/([♔♕♖♗♘])(\S*)/g, (_, c, t) => `<span class="nw"><i class="fg ${FG[c][0]}" role="img" aria-label="${FG[c][1]}"></i>${t}</span>`);
-// Пресеты разбора: целевая глубина и потолок. Основной движок (браузер, телефон, мало ядер) ограничен временем (ms),
-// пул однопоточных процессов в программе для Windows — числом узлов (nodes): так каждый процесс доходит до глубины
-// на любом процессоре, а результат одинаков от запуска к запуску.
-// phone — умолчание веб-версии: телефону глубокий проход слишком долгий, ошибки потом уточняются точнее (refine).
-const PRESETS = {
-  phone:  { name: 'Телефон', depth: 14, ms: 300, nodes: 400000 },
-  fast:   { name: 'Быстро',  depth: 16, ms: 400, nodes: 800000 },
-  normal: { name: 'Обычно',  depth: 18, ms: 1000, nodes: 2000000 },
-  deep:   { name: 'Глубоко', depth: 22, ms: 3000, nodes: 12000000 },
-};
-const SHALLOW_DEPTH = 12, SHALLOW_NODES = 200000;
 const BOARDS = { graphite: 'Графит', wood: 'Дерево', green: 'Зелёная', blue: 'Синяя' };
 const DAY = 864e5, INTERVAL = [0, 1, 3, 7, 16, 35];
 const LOUD = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
@@ -308,16 +298,15 @@ async function runQueue() {
 }
 // Быстрый разбор пересчитывает точнее только позиции вокруг ошибок, зевков и упущенных шансов.
 async function refine(g, ev) {
-  const mvs = C.replay(g), ids = new Set();
-  C.finish(g, ev, book).notes.forEach((q, i) => { if (['mistake', 'blunder', 'miss'].includes(q.cls)) ids.add(i).add(i + 1); });
-  const todo = [...ids].filter(i => ev[i]?.lines).sort((a, b) => b - a).slice(0, 12);
+  const mvs = C.replay(g), todo = refineTargets(C.finish(g, ev, book).notes, ev);
   const run = running;
   run.fix = todo.length; run.fixed = 0;
+  const pr = PRESETS.normal, mpv = (PRESETS[db.preset] || PRESETS.normal).mpv;
   const runOne = async i => {
     if (run.stop) return;
     run.at = i;
     scheduleAnalysisUi(g.id);
-    const res = await trackJob(engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms, nodes: PRESETS.normal.nodes, batch: true, fresh: true }));
+    const res = await trackJob(engine.search({ pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''), turn: i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1], depth: pr.depth, movetime: pr.ms, nodes: pr.nodes, multipv: mpv, batch: true, fresh: true }));
     if (run.stop) return;
     if (res?.length) { const b = res[0]; ev[i] = { ...(b.mate != null ? { mate: b.mate } : { cp: b.cp }), lines: res, only: ev[i].only }; }
     run.fixed++;
@@ -327,42 +316,14 @@ async function refine(g, ev) {
   else for (const i of todo) { if (run.stop) return false; await runOne(i); }
   return !run.stop;
 }
-// Идём с конца партии: в пуле позиции раздаются процессам параллельно, в одном потоке — с конца к началу.
+// Идём с конца партии: в пуле позиции раздаются процессам кусками (см. runLanes), в одном потоке — с конца к началу.
 async function analyse(g, preset) {
   const pr = PRESETS[preset] || PRESETS.normal;
-  const mvs = C.replay(g), ev = running.ev, n = mvs.length, ch = new Chess(g.start);
-  let bookEnd = 0;
-  while (bookEnd < n && book[C.epd(mvs[bookEnd].after)] !== undefined) bookEnd++;
-  for (const u of g.moves) ch.move(C.uciMove(u));
-  engine.newGame();
-  const work = [], onlyList = [];
-  for (let i = n; i >= 0; i--) {
-    const t = C.terminal(ch);
-    if (t && (i === n || ch.isGameOver() && !ch.isThreefoldRepetition())) {
-      ev[i] = t;
-      running.i++;
-    } else {
-      const only = ch.moves().length === 1;
-      if (only && i < n) onlyList.push({ i, turn: ch.turn() });
-      else {
-        const inBook = i < bookEnd - 1;
-        const shallow = only || inBook;
-        work.push({
-          i,
-          pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''),
-          turn: ch.turn(),
-          depth: shallow ? Math.min(SHALLOW_DEPTH, pr.depth) : pr.depth,
-          mt: only ? Math.min(150, pr.ms) : inBook ? Math.min(120, pr.ms) : pr.ms,
-          nodes: shallow ? SHALLOW_NODES : pr.nodes,
-          mpv: shallow ? 1 : 3,
-          only,
-        });
-      }
-    }
-    ch.undo();
-  }
-  // run — этот разбор: если он прервётся ошибкой, задачи, ещё идущие в пуле, не тронут следующий.
   const run = running;
+  const { mvs, ev, work, only, ended } = planWork(g, book, pr);
+  Object.assign(run.ev, ev); run.i += ended;
+  engine.newGame();
+  // run — этот разбор: если он прервётся ошибкой, задачи, ещё идущие в пуле, не тронут следующий.
   const runItem = async (item, lane = null, fresh = true) => {
     if (run.stop) return;
     run.at = item.i;
@@ -373,49 +334,16 @@ async function analyse(g, preset) {
     if (run.stop) return;
     if (!res?.length) { run.stop = true; throw new Error('движок не вернул оценку'); }
     const { pv, depth: _depth, ...score } = res[0];
-    ev[item.i] = { ...score, lines: res, only: item.only };
+    run.ev[item.i] = { ...score, lines: res, only: item.only };
     run.i++;
     scheduleAnalysisUi(g.id);
   };
-  // В пуле партия делится на непрерывные куски по числу процессов; каждый кусок считается подряд с конца
-  // в своём процессе, и найденное в поздних позициях остаётся в его хеше (как у одного движка).
-  const lanes = engine.pool;
-  if (lanes > 1) {
-    await Promise.all(Array.from({ length: lanes }, async (_, k) => {
-      const part = work.slice(Math.floor(k * work.length / lanes), Math.floor((k + 1) * work.length / lanes));
-      for (const [j, item] of part.entries()) { if (run.stop) return; await runItem(item, k, j === 0); }
-    }));
-  } else {
-    for (const item of work) { if (run.stop) return null; await runItem(item); }
-  }
-  if (running.stop) return null;
-  const onlySearch = [];
-  for (const { i, turn } of onlyList) {
-    const next = ev[i + 1];
-    if (next?.cp != null) {
-      const pv = [mvs[i].lan, ...(next.lines?.[0]?.pv || [])];
-      ev[i] = { cp: next.cp, lines: [{ cp: next.cp, depth: next.lines?.[0]?.depth || 1, pv }], only: true };
-      running.i++;
-      scheduleAnalysisUi(g.id);
-    } else {
-      onlySearch.push({
-        i,
-        pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''),
-        turn,
-        depth: Math.min(SHALLOW_DEPTH, pr.depth),
-        mt: Math.min(150, pr.ms),
-        nodes: SHALLOW_NODES,
-        mpv: 1,
-        only: true,
-      });
-    }
-  }
-  if (engine.pool > 1) {
-    await Promise.all(onlySearch.map(item => runItem(item)));
-  } else {
-    for (const item of onlySearch) { if (running.stop) return null; await runItem(item); }
-  }
-  return running.stop ? null : ev;
+  await runLanes(work, engine.pool, runItem, { steal: pr.steal, stopped: () => run.stop });
+  if (run.stop) return null;
+  const rest = fillOnly(g, pr, mvs, run.ev, only, () => { run.i++; scheduleAnalysisUi(g.id); });
+  if (engine.pool > 1) await Promise.all(rest.map(item => runItem(item)));
+  else for (const item of rest) { if (run.stop) return null; await runItem(item); }
+  return run.stop ? null : run.ev;
 }
 function jobLabel() {
   const bp = bulkProgress();

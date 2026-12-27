@@ -5,7 +5,10 @@
 //   3. Время Maia (lc0.exe) на партию.
 //   4. RAM ChessCoach.exe в простое, время старта после обновления и число зомби-процессов после Force-kill.
 // Запуск:
-//   node tools/bench/bench.mjs [--work-stealing] [--skip-exe] [--skip-maia] [--json out.json]
+//   node tools/bench/bench.mjs [--presets normal,fast] [--games 20] [--runs 2] [--mpv 2] [--no-steal] [--pool N]
+//                              [--skip-exe] [--skip-maia] [--json out.json]
+// Пути к движкам можно задать через CC_SF и CC_LC0 (например, чтобы гонять стенд не на Windows).
+// Разбор идёт тем же кодом, что в программе (web/analysis.js), поэтому стенд не расходится с ней.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,11 +16,12 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Chess } from '../../web/lib/chess.js';
 import * as C from '../../web/core.js';
+import { PRESETS, planWork, fillOnly, refineTargets, runLanes } from '../../web/analysis.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(DIR, '..', '..');
-const SF_EXE = path.join(ROOT, 'vendor', 'stockfish.exe');
-const LC0_EXE = path.join(ROOT, 'vendor', 'lc0', 'lc0.exe');
+const SF_EXE = process.env.CC_SF || path.join(ROOT, 'vendor', 'stockfish.exe');
+const LC0_EXE = process.env.CC_LC0 || path.join(ROOT, 'vendor', 'lc0', 'lc0.exe');
 const MAIA_DIR = path.join(ROOT, 'vendor', 'maia');
 const DIST_EXE = path.join(ROOT, 'dist', 'ChessCoach.exe');
 const GAMES_PGN = path.join(DIR, 'games.pgn');
@@ -25,23 +29,22 @@ const REF_JSON = path.join(DIR, 'ref.json');
 const BOOK_JSON = path.join(ROOT, 'web', 'book.json');
 
 const ARGS = process.argv.slice(2);
-const WORK_STEALING = ARGS.includes('--work-stealing');
-const SKIP_EXE = ARGS.includes('--skip-exe');
-const SKIP_MAIA = ARGS.includes('--skip-maia');
-const JSON_OUT = ARGS.includes('--json') ? ARGS[ARGS.indexOf('--json') + 1] : null;
-const CHUNK_SIZE = 5;
-
-const PRESETS = {
-  fast:   { name: 'fast',   depth: 16, ms: 400,  nodes: 800000 },
-  normal: { name: 'normal', depth: 18, ms: 1000, nodes: 2000000 },
-};
-const SHALLOW_DEPTH = 12, SHALLOW_NODES = 200000;
+const opt = (name, def) => ARGS.includes(name) ? ARGS[ARGS.indexOf(name) + 1] : def;
+// По умолчанию — настройки пресета, как в программе; --mpv и --no-steal/--steal их переопределяют.
+const STEAL = ARGS.includes('--no-steal') ? false : ARGS.includes('--steal') ? true : null;
+const MPV = ARGS.includes('--mpv') ? +opt('--mpv') : null;
+const RUNS = Math.max(1, +opt('--runs', 2));
+const GAMES = +opt('--games', 0);
+const PRESET_LIST = opt('--presets', 'normal,fast').split(',');
+const SKIP_EXE = ARGS.includes('--skip-exe') || process.platform !== 'win32';
+const SKIP_MAIA = ARGS.includes('--skip-maia') || !fs.existsSync(LC0_EXE) || (process.platform !== 'win32' && !process.env.CC_LC0);
+const JSON_OUT = opt('--json', null);
 const SERIOUS = new Set(['mistake', 'blunder', 'miss']);
 
 // Имитируем хост WebView2 в Node, чтобы гонять настоящий web/engine.js и web/maia.js.
 const subs = [];
 const hostProcs = new Map();
-const poolCount = Math.min(8, Math.max(1, os.cpus().length - 2));
+const poolCount = +opt('--pool', Math.min(8, Math.max(1, os.cpus().length - 2)));
 const emit = s => { for (const f of subs) f({ data: s }); };
 
 function shouldForwardUci(line) {
@@ -122,41 +125,9 @@ const refMap = new Map(ref.games.map(g => [g.id, g]));
 
 async function analyseOne(engine, g, presetKey) {
   const pr = PRESETS[presetKey];
-  const mvs = C.replay(g);
-  const n = mvs.length;
-  const ch = new Chess(g.start);
-  let bookEnd = 0;
-  while (bookEnd < n && book[C.epd(mvs[bookEnd].after)] !== undefined) bookEnd++;
-  for (const u of g.moves) ch.move(C.uciMove(u));
+  const mpv = MPV ?? pr.mpv;
+  const { mvs, ev, work, only } = planWork(g, book, pr, { mpv });
   engine.newGame();
-
-  const ev = new Array(n + 1);
-  const work = [], onlyList = [];
-  for (let i = n; i >= 0; i--) {
-    const t = C.terminal(ch);
-    if (t && (i === n || (ch.isGameOver() && !ch.isThreefoldRepetition()))) {
-      ev[i] = t;
-    } else {
-      const only = ch.moves().length === 1;
-      if (only && i < n) onlyList.push({ i, turn: ch.turn() });
-      else {
-        const inBook = i < bookEnd - 1;
-        const shallow = only || inBook;
-        work.push({
-          i,
-          pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''),
-          turn: ch.turn(),
-          depth: shallow ? Math.min(SHALLOW_DEPTH, pr.depth) : pr.depth,
-          mt: only ? Math.min(150, pr.ms) : inBook ? Math.min(120, pr.ms) : pr.ms,
-          nodes: shallow ? SHALLOW_NODES : pr.nodes,
-          mpv: shallow ? 1 : 3,
-          only,
-        });
-      }
-    }
-    ch.undo();
-  }
-
   const runItem = async (item, lane = null, fresh = true) => {
     const res = await engine.search({
       pos: item.pos, turn: item.turn, depth: item.depth, movetime: item.mt,
@@ -166,61 +137,27 @@ async function analyseOne(engine, g, presetKey) {
     const { pv: _p, depth: _d, ...score } = res[0];
     ev[item.i] = { ...score, lines: res, only: item.only };
   };
+  await runLanes(work, engine.pool, runItem, { steal: STEAL ?? pr.steal });
+  const rest = fillOnly(g, pr, mvs, ev, only);
+  if (engine.pool > 1) await Promise.all(rest.map(item => runItem(item)));
+  else for (const item of rest) await runItem(item);
 
-  const lanes = engine.pool;
-  if (lanes > 1 && WORK_STEALING) {
-    // A/B режим: нарезаем на мелкие непрерывные чанки по CHUNK_SIZE ходов и раздаём освободившемуся воркеру.
-    const chunks = [];
-    for (let s = 0; s < work.length; s += CHUNK_SIZE) chunks.push(work.slice(s, s + CHUNK_SIZE));
-    let ci = 0;
-    await Promise.all(Array.from({ length: lanes }, async (_, k) => {
-      while (ci < chunks.length) {
-        const chunk = chunks[ci++];
-        for (const [j, item] of chunk.entries()) await runItem(item, k, j === 0);
-      }
-    }));
-  } else if (lanes > 1) {
-    await Promise.all(Array.from({ length: lanes }, async (_, k) => {
-      const part = work.slice(Math.floor(k * work.length / lanes), Math.floor((k + 1) * work.length / lanes));
-      for (const [j, item] of part.entries()) await runItem(item, k, j === 0);
-    }));
-  } else {
-    for (const item of work) await runItem(item);
-  }
-
-  const onlySearch = [];
-  for (const { i, turn } of onlyList) {
-    const next = ev[i + 1];
-    if (next?.cp != null) {
-      ev[i] = { cp: next.cp, lines: [{ cp: next.cp, depth: next.lines?.[0]?.depth || 1, pv: [mvs[i].lan, ...(next.lines?.[0]?.pv || [])] }], only: true };
-    } else {
-      onlySearch.push({
-        i, pos: `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : ''),
-        turn, depth: Math.min(SHALLOW_DEPTH, pr.depth), mt: Math.min(150, pr.ms), nodes: SHALLOW_NODES, mpv: 1, only: true,
-      });
-    }
-  }
-  if (lanes > 1) await Promise.all(onlySearch.map(item => runItem(item)));
-  else for (const item of onlySearch) await runItem(item);
-
-  // Точно как в web/app.js: fast уточняет до 12 позиций вокруг mistake/blunder/miss на уровне normal.
+  // Как в web/app.js: быстрый разбор уточняет позиции вокруг mistake/blunder/miss на уровне normal.
   if (pr.depth < PRESETS.normal.depth) {
-    const ids = new Set();
-    C.finish(g, ev, book).notes.forEach((q, i) => { if (SERIOUS.has(q.cls)) ids.add(i).add(i + 1); });
-    const todo = [...ids].filter(i => ev[i]?.lines).sort((a, b) => b - a).slice(0, 12);
+    const todo = refineTargets(C.finish(g, ev, book).notes, ev);
     const runRef = async i => {
       const pos = `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : '');
       const turn = i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1];
       const res = await engine.search({
         pos, turn, depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms,
-        nodes: PRESETS.normal.nodes, batch: true, fresh: true,
+        nodes: PRESETS.normal.nodes, multipv: mpv, batch: true, fresh: true,
       }).promise;
       if (res?.length) {
         const b = res[0];
         ev[i] = { ...(b.mate != null ? { mate: b.mate } : { cp: b.cp }), lines: res, only: ev[i].only };
       }
     };
-    if (lanes > 1) await Promise.all(todo.map(runRef));
+    if (engine.pool > 1) await Promise.all(todo.map(runRef));
     else for (const i of todo) await runRef(i);
   }
 
@@ -359,10 +296,12 @@ async function runMaiaBench(gamesWithAn) {
       b: M.nearest(M.adjustRating(+g.be || 1500, true)),
     };
     const t0 = Date.now();
-    for (let i = 0; i < mvs.length; i++) {
+    // Сначала все ходы белых, потом чёрных — как human() в web/app.js: сеть Maia меняется дважды за партию, а не на каждом ходу.
+    for (const c of ['w', 'b']) for (let i = 0; i < mvs.length; i++) {
+      if (mvs[i].color !== c) continue;
       if (hasSkip && M.skipMaia(g.an.notes[i])) { skipped++; continue; }
       const pos = `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : '');
-      const res = await M.maia.policy(lv[mvs[i].color], pos, C.epd(mvs[i].before));
+      const res = await M.maia.policy(lv[c], pos, C.epd(mvs[i].before));
       if (!res) return null;
       calls++;
     }
@@ -398,51 +337,51 @@ async function runMaiaBench(gamesWithAn) {
 }
 
 // ---------- запуск ----------
-const batch10 = allGames.slice(0, 10);
-const singleGame = batch10[0];
+const batch = GAMES ? allGames.slice(0, GAMES) : allGames;
+const singleGame = batch[0];
 const engine = new Engine(err => console.error('engine err:', err));
 engine.start(os.cpus().length, poolCount);
-// Даём пулу подняться для честного замера скорости анализа.
-await new Promise(r => setTimeout(r, 1500));
+// Первый разбор поднимает пул; прогрев на короткой позиции, чтобы старт процессов не попал в замер.
+await engine.search({ pos: 'startpos', turn: 'w', depth: 8, nodes: 20000, multipv: 1, batch: true }).promise;
 
-console.log(`ChessCoach Desktop Bench | CPU: ${os.cpus()[0]?.model.trim()} (${os.cpus().length} логических) | pool=${engine.pool} | workStealing=${WORK_STEALING}`);
+console.log(`ChessCoach Desktop Bench | CPU: ${os.cpus()[0]?.model.trim()} (${os.cpus().length} логических) | pool=${engine.pool} | MultiPV=${MPV ?? 'по пресету'} | steal=${STEAL ?? 'по пресету'} | партий=${batch.length} | прогонов=${RUNS}`);
 const results = {
   cpu: os.cpus()[0]?.model.trim(),
   logicalCores: os.cpus().length,
   pool: engine.pool,
-  workStealing: WORK_STEALING,
+  multipv: MPV,
+  steal: STEAL,
+  games: batch.length,
+  runs: RUNS,
   single: {},
-  batch10: {},
+  batch: {},
   quality: {},
   maia: null,
   exe: null,
 };
 
 const sampleAn = [];
-for (const preset of ['normal', 'fast']) {
-  // 1 партия
-  const t1 = Date.now();
-  await analyseOne(engine, singleGame, preset);
-  const dt1 = (Date.now() - t1) / 1000;
-  results.single[preset] = { sec: +dt1.toFixed(2), plies: singleGame.moves.length, posPerSec: +((singleGame.moves.length + 1) / dt1).toFixed(1) };
+const plies = batch.reduce((s, g) => s + g.moves.length, 0);
+for (let r = 0; r < RUNS; r++) {
+  // Порядок пресетов чередуется от прогона к прогону: нагрев процессора не должен вредить одному из них.
+  for (const preset of r % 2 ? [...PRESET_LIST].reverse() : PRESET_LIST) {
+    const t1 = Date.now();
+    await analyseOne(engine, singleGame, preset);
+    (results.single[preset] ??= []).push(+((Date.now() - t1) / 1000).toFixed(2));
 
-  // Пачка из 10 партий
-  const t10 = Date.now();
-  const ans = [];
-  for (const g of batch10) {
-    const an = await analyseOne(engine, g, preset);
-    ans.push({ id: g.id, an });
-    if (preset === 'normal' && sampleAn.length < 5) sampleAn.push({ ...g, an });
+    const t = Date.now();
+    const ans = [];
+    for (const g of batch) {
+      const an = await analyseOne(engine, g, preset);
+      ans.push({ id: g.id, an });
+      if (r === 0 && preset === 'normal' && sampleAn.length < 5) sampleAn.push({ ...g, an });
+    }
+    (results.batch[preset] ??= []).push(+((Date.now() - t) / 1000).toFixed(2));
+    (results.quality[preset] ??= []).push(compareQuality(ans));
+    console.log(`  прогон ${r + 1}, ${preset}: ${results.batch[preset].at(-1)} с, совпадение ${results.quality[preset].at(-1).exactPct}%`);
   }
-  const dt10 = (Date.now() - t10) / 1000;
-  const totalPlies = batch10.reduce((s, g) => s + g.moves.length, 0);
-  results.batch10[preset] = {
-    totalSec: +dt10.toFixed(2),
-    avgSec: +(dt10 / 10).toFixed(2),
-    posPerSec: +((totalPlies + 10) / dt10).toFixed(1),
-  };
-  results.quality[preset] = compareQuality(ans);
 }
+const mean = a => +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(2);
 
 // Гасим Stockfish до запуска Maia и замеров exe.
 stopProc('sf');
@@ -460,12 +399,13 @@ if (!SKIP_EXE) {
 }
 
 // Печатаем Markdown-таблицы
-console.log('\n### Скорость и качество Stockfish (против эталона depth 24)\n');
-console.log('| Пресет | 1 партия, с | 10 партий, с | Среднее, с/партию | Совпадение классов | Serious Recall | Serious Prec | Serious F1 | Найдено / Эталон | MAE точности |');
+console.log(`\n### Скорость и качество Stockfish (${batch.length} партий, ${plies} полуходов, против эталона depth 24)\n`);
+console.log('| Пресет | 1 партия, с | Все партии, с (по прогонам) | Среднее, с/партию | Совпадение классов | Serious Recall | Serious Prec | Serious F1 | Найдено / Эталон | MAE точности |');
 console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
-for (const p of ['normal', 'fast']) {
-  const s = results.single[p], b = results.batch10[p], q = results.quality[p];
-  console.log(`| \`${p}\` | ${s.sec} | ${b.totalSec} | ${b.avgSec} | ${q.exactPct}% | ${q.recallPct}% | ${q.precPct}% | ${q.f1Pct}% | ${q.tp}/${q.refSer} (предск. ${q.predSer}) | ${q.accMae} |`);
+for (const p of PRESET_LIST) {
+  const s = results.single[p], b = results.batch[p], q = results.quality[p][0];
+  const same = results.quality[p].every(x => x.exactPct === q.exactPct && x.tp === q.tp) ? '' : ' (прогоны разошлись)';
+  console.log(`| \`${p}\` | ${mean(s)} | ${b.join(' / ')} | ${(mean(b) / batch.length).toFixed(2)} | ${q.exactPct}%${same} | ${q.recallPct}% | ${q.precPct}% | ${q.f1Pct}% | ${q.tp}/${q.refSer} (предск. ${q.predSer}) | ${q.accMae} |`);
 }
 
 if (results.maia) {
