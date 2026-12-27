@@ -28,6 +28,16 @@ describe('analysis: plan', () => {
   it('refines around serious mistakes, latest first', () => {
     const notes = [{ cls: 'best' }, { cls: 'blunder' }, { cls: 'good' }, { cls: 'miss' }], ev = [1, 2, 3, 4, 5].map(() => ({ lines: [] }));
     assert.deepEqual(refineTargets(notes, ev), [4, 3, 2, 1]);
+    assert.deepEqual(refineTargets(notes, ev, { limit: 2 }), [4, 3]);
+  });
+  it('on normal also refines brilliancies and near mistakes, most important first', () => {
+    const notes = [{ cls: 'inaccuracy', loss: 8 }, { cls: 'best' }, { cls: 'brilliant' }, { cls: 'mistake', loss: 12 }, { cls: 'blunder', loss: 30 }, { cls: 'inaccuracy', loss: 5 }];
+    const ev = notes.map(() => ({ lines: [] })).concat([{ lines: [] }]);
+    assert.deepEqual(refineTargets(notes, ev, { wide: true, limit: 4 }), [5, 4, 3, 2].filter(Boolean));
+    assert.deepEqual(refineTargets(notes, ev, { wide: true, limit: 10 }), [5, 4, 3, 2, 1, 0]);
+    assert.equal(PRESETS.normal.refine.wide, true);
+    assert.equal(PRESETS.fast.refine.depth, PRESETS.normal.depth, 'быстрый разбор уточняет как раньше');
+    assert.equal(PRESETS.deep.refine, undefined);
   });
 });
 

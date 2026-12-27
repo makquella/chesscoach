@@ -278,7 +278,7 @@ async function runQueue() {
     jobLabel(); if (view === 'library') drawList();
     try {
       let ev = await analyse(g, db.preset);
-      if (ev && pr.depth < PRESETS.normal.depth && !await refine(g, ev)) ev = null;
+      if (ev && pr.refine && !await refine(g, ev, pr)) ev = null;
       if (ev && byId(g.id)) {
         const an = C.finish(g, ev, book), mvs = C.replay(g);
         for (const [i, n] of an.notes.entries()) if (n.sac) {
@@ -296,12 +296,12 @@ async function runQueue() {
   }
   backfill(cur && !cur.free ? cur : lastDone);
 }
-// Быстрый разбор пересчитывает точнее только позиции вокруг ошибок, зевков и упущенных шансов.
-async function refine(g, ev) {
-  const mvs = C.replay(g), todo = refineTargets(C.finish(g, ev, book).notes, ev);
+// После основного прохода ключевые моменты (ошибки, зевки, упущенные шансы, на «Обычно» и бриллианты) считаются глубже.
+async function refine(g, ev, gp) {
+  const mvs = C.replay(g), todo = refineTargets(C.finish(g, ev, book).notes, ev, gp.refine);
   const run = running;
   run.fix = todo.length; run.fixed = 0;
-  const pr = PRESETS.normal, mpv = (PRESETS[db.preset] || PRESETS.normal).mpv;
+  const pr = gp.refine, mpv = gp.mpv;
   const runOne = async i => {
     if (run.stop) return;
     run.at = i;
@@ -489,7 +489,7 @@ function drawProgress() {
   const r = running?.id === cur.id ? running : null; anlTick();
   if (!r) return slab({ big: 'В очереди', label: 'Начну, как только закончу предыдущую', text: '<p class="mut">Ходы уже можно листать.</p>' });
   // Экран разбора: процент, позиция, которую сейчас считает движок, её оценка, резкие повороты и сменяющиеся советы.
-  const fix = r.fix != null, quick = (PRESETS[db.preset] || PRESETS.normal).depth < PRESETS.normal.depth, n = cur.moves.length, ev = r.ev, mvs = C.replay(cur);
+  const fix = r.fix != null, quick = !!(PRESETS[db.preset] || PRESETS.normal).refine, n = cur.moves.length, ev = r.ev, mvs = C.replay(cur);
   const pc = Math.min(100, Math.round(quick ? 90 * r.i / r.n + (fix ? 10 * r.fixed / Math.max(1, r.fix) : 0) : 100 * r.i / r.n));
   const at = ev[r.at] || r.at >= n ? r.at : r.at + 1, m = mvs[at - 1];
   let turns = 0; for (let j = 0; j < n; j++) if (ev[j] && ev[j + 1] && Math.abs(C.win(ev[j + 1]) - C.win(ev[j])) >= 20) turns++;

@@ -33,6 +33,10 @@ const opt = (name, def) => ARGS.includes(name) ? ARGS[ARGS.indexOf(name) + 1] : 
 // По умолчанию — настройки пресета, как в программе; --mpv и --no-steal/--steal их переопределяют.
 const STEAL = ARGS.includes('--no-steal') ? false : ARGS.includes('--steal') ? true : null;
 const MPV = ARGS.includes('--mpv') ? +opt('--mpv') : null;
+// --no-refine: без пересчёта ключевых моментов (для A/B).
+const NO_REFINE = ARGS.includes('--no-refine');
+// --refine depth,nodes,limit: другие настройки пересчёта ключевых моментов для пресетов с wide (A/B).
+const REFINE_OPT = ARGS.includes('--refine') ? (([depth, nodes, limit]) => ({ depth: +depth, nodes: +nodes, limit: +limit }))(opt('--refine').split(',')) : null;
 const RUNS = Math.max(1, +opt('--runs', 2));
 const GAMES = +opt('--games', 0);
 const PRESET_LIST = opt('--presets', 'normal,fast').split(',');
@@ -142,15 +146,15 @@ async function analyseOne(engine, g, presetKey) {
   if (engine.pool > 1) await Promise.all(rest.map(item => runItem(item)));
   else for (const item of rest) await runItem(item);
 
-  // Как в web/app.js: быстрый разбор уточняет позиции вокруг mistake/blunder/miss на уровне normal.
-  if (pr.depth < PRESETS.normal.depth) {
-    const todo = refineTargets(C.finish(g, ev, book).notes, ev);
+  // Как в web/app.js: после основного прохода ключевые моменты пересчитываются глубже (refine пресета).
+  const rf = NO_REFINE ? null : pr.refine && REFINE_OPT && pr.refine.wide ? { ...pr.refine, ...REFINE_OPT } : pr.refine;
+  if (rf) {
+    const todo = refineTargets(C.finish(g, ev, book).notes, ev, rf);
     const runRef = async i => {
       const pos = `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : '');
       const turn = i ? mvs[i - 1].after.split(' ')[1] : g.start.split(' ')[1];
       const res = await engine.search({
-        pos, turn, depth: PRESETS.normal.depth, movetime: PRESETS.normal.ms,
-        nodes: PRESETS.normal.nodes, multipv: mpv, batch: true, fresh: true,
+        pos, turn, depth: rf.depth, movetime: rf.ms, nodes: rf.nodes, multipv: mpv, batch: true, fresh: true,
       }).promise;
       if (res?.length) {
         const b = res[0];

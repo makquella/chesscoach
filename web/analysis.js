@@ -13,10 +13,13 @@ import * as C from './core.js';
 // По стенду (tools/bench) на «Обычно» два варианта и перехват дают −45% времени без потери качества.
 // На «Быстро» оба шага снижали совпадение оценок с эталоном (на 2–3 пункта), поэтому мелкие пресеты остались как были;
 // «Глубоко» стендом не мерили.
+// refine — пересчёт ключевых моментов после основного прохода: глубина и потолки, сколько позиций,
+// wide — брать кроме ошибок ещё бриллианты, «единственные» ходы и неточности на грани ошибки.
+const REFINE_NORMAL = { depth: 18, ms: 1000, nodes: 2000000, limit: 12 };
 export const PRESETS = {
-  phone:  { name: 'Телефон', depth: 14, ms: 300, nodes: 400000, mpv: 3, steal: false },
-  fast:   { name: 'Быстро',  depth: 16, ms: 400, nodes: 800000, mpv: 3, steal: false },
-  normal: { name: 'Обычно',  depth: 18, ms: 1000, nodes: 2000000, mpv: 2, steal: true },
+  phone:  { name: 'Телефон', depth: 14, ms: 300, nodes: 400000, mpv: 3, steal: false, refine: REFINE_NORMAL },
+  fast:   { name: 'Быстро',  depth: 16, ms: 400, nodes: 800000, mpv: 3, steal: false, refine: REFINE_NORMAL },
+  normal: { name: 'Обычно',  depth: 18, ms: 1000, nodes: 2000000, mpv: 2, steal: true, refine: { depth: 22, ms: 2500, nodes: 5000000, limit: 10, wide: true } },
   deep:   { name: 'Глубоко', depth: 22, ms: 3000, nodes: 12000000, mpv: 3, steal: false },
 };
 export const SHALLOW_DEPTH = 12, SHALLOW_NODES = 200000;
@@ -69,11 +72,23 @@ export function fillOnly(g, pr, mvs, ev, only, onFilled = () => {}) {
   return rest;
 }
 
-// Позиции, которые быстрый разбор пересчитывает точнее: вокруг ошибок, зевков и упущенных шансов.
-export function refineTargets(notes, ev, limit = 12) {
-  const ids = new Set();
-  notes.forEach((q, i) => { if (q.cls === 'mistake' || q.cls === 'blunder' || q.cls === 'miss') ids.add(i).add(i + 1); });
-  return [...ids].filter(i => ev[i]?.lines).sort((a, b) => b - a).slice(0, limit);
+// Позиции, которые разбор пересчитывает точнее: вокруг ошибок, зевков и упущенных шансов (позиция до хода и после).
+// wide: ещё бриллианты, «единственные» ходы и неточности на грани ошибки, самые важные первыми.
+const SERIOUS = new Set(['mistake', 'blunder', 'miss']);
+export function refineTargets(notes, ev, { limit = 12, wide = false } = {}) {
+  if (!wide) {
+    const ids = new Set();
+    notes.forEach((q, i) => { if (SERIOUS.has(q.cls)) ids.add(i).add(i + 1); });
+    return [...ids].filter(i => ev[i]?.lines).sort((a, b) => b - a).slice(0, limit);
+  }
+  const rank = q => SERIOUS.has(q.cls) ? 3 : q.cls === 'brilliant' || q.cls === 'great' ? 2 : q.cls === 'inaccuracy' && q.loss >= 7 ? 1 : 0;
+  const order = notes.map((q, i) => ({ i, r: rank(q), loss: q.loss || 0 })).filter(x => x.r).sort((a, b) => b.r - a.r || b.loss - a.loss);
+  const ids = [];
+  for (const { i } of order) {
+    for (const k of [i, i + 1]) if (ev[k]?.lines && !ids.includes(k)) ids.push(k);
+    if (ids.length >= limit) break;
+  }
+  return ids.slice(0, limit).sort((a, b) => b - a);
 }
 
 // Раздаёт позиции по lanes процессам. Каждый процесс считает свой непрерывный кусок подряд с конца, так найденное
