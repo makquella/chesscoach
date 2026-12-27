@@ -11,18 +11,24 @@
 ## Запуск
 
 ```powershell
-# Полный замер (Stockfish + качество + Maia + ChessCoach.exe)
+# Полный замер: normal и fast, все 20 партий, два прогона, Maia и ChessCoach.exe
 node tools/bench/bench.mjs
 
 # Сохранить JSON для сравнения до/после
 node tools/bench/bench.mjs --json before.json
 
-# Опционально: A/B-проверка work stealing (чанки по 5 ходов)
-node tools/bench/bench.mjs --work-stealing
+# A/B: как было до второй фазы (три варианта в каждой позиции, без перехвата работы)
+node tools/bench/bench.mjs --mpv 3 --no-steal
 
-# Пропустить exe или Maia при быстрой отладке
-node tools/bench/bench.mjs --skip-exe --skip-maia
+# Быстрая отладка: один пресет, 5 партий, один прогон, без exe и Maia
+node tools/bench/bench.mjs --presets normal --games 5 --runs 1 --skip-exe --skip-maia
 ```
+
+Разбор в стенде идёт тем же кодом, что в программе (`web/analysis.js`), поэтому замер не расходится с ней.
+Пресеты чередуются от прогона к прогону, чтобы нагрев процессора не мешал одному из них.
+
+Не на Windows стенд берёт движки из переменных `CC_SF` и `CC_LC0` (например, Stockfish для Linux);
+замер `ChessCoach.exe` идёт только на Windows. `--pool N` задаёт число процессов пула.
 
 ## Пересчёт эталона (обычно не требуется)
 
