@@ -36,7 +36,7 @@ function show() {
   box = document.createElement('div');
   box.id = 'splash';
   box.innerHTML = `<div class="spl-bg"></div><div class="spl-in"><div class="spl-t"><div class="spl-b"></div>
-    <div class="spl-c">${by.map(c => `<i style="--n:${c.n};--x:${c.dx * 100}%;--y:${c.dy * 100}%">${knight(FROM + c.x * CELL, FROM + c.y * CELL, CELL)}</i>`).join('')}</div>
+    <div class="spl-c">${by.map(c => `<i style="--n:${c.n};--x:${c.dx * 100}%;--y:${c.dy * 100}%"><span>${knight(FROM + c.x * CELL, FROM + c.y * CELL, CELL)}</span></i>`).join('')}</div>
     <div class="spl-w">${knight(FROM, FROM, SIDE)}</div></div>
     <b>Chess Coach</b><p id="spl-note" role="status">Загружаю партии</p></div>`;
   document.body.append(box);
@@ -66,7 +66,8 @@ export function finish() {
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tile = box.querySelector('.spl-t'), whole = box.querySelector('.spl-w'), home = document.querySelector('.logo .fg');
     const a = tile.getBoundingClientRect(), b = home?.getBoundingClientRect(), fly = !calm && b?.width > 0;
-    const out = (sel, ms) => box.querySelectorAll(sel).forEach(el => el.animate({ opacity: 0 }, { duration: ms, easing: OUT, fill: 'forwards' }));
+    // Своя CSS-анимация появления у текста уже кончилась, но рядом с ней новую браузер не отдаёт видеокарте: снимаем.
+    const out = (sel, ms) => box.querySelectorAll(sel).forEach(el => { el.style.animation = 'none'; el.animate({ opacity: 0 }, { duration: ms, easing: OUT, fill: 'forwards' }); });
     out('.spl-bg', FADE); out('b,p,.spl-b', 120);
     if (fly) {
       // Конь мог быть посреди обхода: целый логотип закрывает клетки и дальше летит он один.

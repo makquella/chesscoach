@@ -2,7 +2,7 @@
 // Только Windows, из обычного терминала. Твоя папка ChessCoach не трогается.
 //   ./build.ps1; node tools/shots/shots.mjs --out shots
 // В папке --out: *.png (1440×900, вдвое плотнее экрана) и кадры гифок в film-*/ с временем кадра в имени.
-// Мокапы и гифки из них собирает tools/shots/compose.py.
+// Снимки телефона делает phone.mjs в WebKit, мокапы и гифки собирает tools/shots/compose.py.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -122,11 +122,6 @@ await film(p, 'review', async () => {
   await sleep(700);
   for (let i = 0; i < 10; i++) { await key(p, 'ArrowRight'); await sleep(i === 9 ? 2600 : 700); }
 });
-// Вид на телефоне: та же вёрстка, что на сайте и в приложении для iPhone, без шапки окна Windows.
-await size(p, 390, 844, 3, true);
-await p.run(`document.documentElement.classList.remove('win-app', 'win-max'); document.getElementById('wctl')?.remove(); 1`);
-await nav(p, 'today'); await shot(p, 'phone-today');
-await openReview(p, best.g, best.at); await shot(p, 'phone-review');
 await close(p);
 
 p = await open('black');

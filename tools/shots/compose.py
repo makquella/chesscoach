@@ -52,20 +52,19 @@ def window(img, width):
 
 
 def status_bar(img):
-    """Сверху место под вырез и часы, как на настоящем телефоне: снимок сдвигается вниз."""
-    top = round(img.height * .055)
-    out = Image.new('RGBA', img.size, img.getpixel((5, 5)))
-    out.alpha_composite(img.crop((0, 0, img.width, img.height - top)), (0, top))
+    """Часы и батарея поверх отступа под вырез: снимки phone.mjs оставляют сверху 59 px, как на iPhone 15."""
+    out = img.copy()
+    top = round(img.height * 59 / 852)
     ink = (13, 13, 14, 255) if sum(img.getpixel((5, 5))[:3]) > 380 else (250, 250, 250, 255)
     d = ImageDraw.Draw(out)
     try:
-        f = ImageFont.truetype('DejaVuSans-Bold.ttf', round(top * .36))
+        f = ImageFont.truetype('DejaVuSans-Bold.ttf', round(top * .3))
     except OSError:
         f = ImageFont.load_default()
-    d.text((round(img.width * .11), round(top * .52)), '9:41', font=f, fill=ink, anchor='lm')
-    x = img.width - round(img.width * .11)
-    d.rounded_rectangle((x - round(top * .5), round(top * .4), x, round(top * .64)), 4, outline=ink, width=3)
-    d.rectangle((x - round(top * .46), round(top * .44), x - round(top * .12), round(top * .6)), fill=ink)
+    d.text((round(img.width * .14), round(top * .55)), '9:41', font=f, fill=ink, anchor='mm')
+    x, y, bh = img.width - round(img.width * .08), round(top * .55), round(top * .2)
+    d.rounded_rectangle((x - round(bh * 2.2), y - bh // 2, x, y + bh // 2), 6, outline=ink, width=4)
+    d.rectangle((x - round(bh * 2.2) + 8, y - bh // 2 + 8, x - 8, y + bh // 2 - 8), fill=ink)
     return out
 
 
@@ -80,6 +79,10 @@ def phone(img, width):
     d = ImageDraw.Draw(body)
     d.rounded_rectangle((0, 0, width - 1, h - 1), round(width * .16), fill=(10, 10, 11, 255), outline=(70, 70, 76, 255), width=3)
     body.alpha_composite(rounded(scr, round(width * .12)), (bez, bez))
+    # Полоска «Домой» внизу экрана.
+    hw, hy = round(width * .34), h - bez - round(width * .035)
+    hc = (13, 13, 14, 255) if sum(scr.getpixel((scr.width // 2, scr.height - 4))[:3]) > 380 else (250, 250, 250, 255)
+    d.rounded_rectangle(((width - hw) // 2, hy - 5, (width + hw) // 2, hy + 5), 5, fill=hc)
     iw, ih = round(width * .3), round(width * .085)
     d.rounded_rectangle(((width - iw) // 2, bez + round(width * .03), (width + iw) // 2, bez + round(width * .03) + ih), ih // 2, fill=(0, 0, 0, 255))
     return body
@@ -126,11 +129,11 @@ c = backdrop(win.width + 2 * pad, win.height + 2 * pad)
 drop(c, win, (pad, pad - 10), blur=30, alpha=160, dy=18)
 save(c, 'themes', 1600)
 
-# Два телефона рядом.
-p1, p2 = phone(load('phone-today'), 560), phone(load('phone-review'), 560)
-c = backdrop(1600, p1.height + 160)
-drop(c, p1, (1600 // 2 - p1.width - 40, 80), blur=36, alpha=200)
-drop(c, p2, (1600 // 2 + 40, 80), blur=36, alpha=200)
+# Телефоны: разбор, «Сегодня» и меню «Ещё».
+p1, p2, p3 = phone(load('phone-review'), 500), phone(load('phone-today'), 500), phone(load('phone-more'), 500)
+c = backdrop(3 * 500 + 2 * 70 + 2 * 90, p1.height + 160)
+for i, ph in enumerate([p2, p1, p3]):
+    drop(c, ph, (90 + i * (ph.width + 70), 80), blur=36, alpha=200)
 save(c, 'phone', 1600)
 
 

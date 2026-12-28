@@ -577,3 +577,34 @@ main{padding-bottom:env(safe-area-inset-bottom)}
 @media(max-width:1240px){.win-app header{gap:14px}}
 @media(max-width:1120px){.win-app header{gap:10px}.win-app nav{margin:0 -6px}.win-app nav button{font-size:12px;padding:0 6px;gap:4px}.win-app nav button.on::after{left:6px;right:6px}.win-app .wctl button{width:40px}.win-app #theme{width:48px}.win-app #theme i{width:22px}[data-theme=black] .win-app #theme i{transform:translateX(22px)}}
 @media(max-width:980px){.win-app header{gap:8px}.win-app #gear{font-size:12.5px}.win-app nav button{font-size:11.5px;padding:0 5px}.win-app nav button.on::after{left:5px;right:5px}}
+
+/* Телефон: вкладки внизу экрана, как в приложениях iPhone. Пять главных разделов, остальное в «Ещё». */
+.ni{display:none}#more{display:none}
+#duemore{font:800 10px/1 var(--disp);background:var(--ink);color:var(--bg);padding:4px 5px;font-style:normal}#duemore:empty{display:none}
+.more{display:grid;margin:-6px -16px 0}
+.more button{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:16px;min-height:56px;padding:0 20px;border-bottom:1px solid var(--line);font:700 17px/1 var(--disp);letter-spacing:-.02em;text-align:left}
+.more button:last-child{border-bottom:0}.more button.on{background:var(--t1)}
+.more .ni{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:square;stroke-linejoin:miter}
+.more i{font:800 11px/1 var(--disp);background:var(--ink);color:var(--bg);padding:5px 6px;font-style:normal}
+@media(max-width:700px){
+header{gap:0;padding:0 16px;border-bottom:0}
+#gear,#theme{display:none}
+#job{order:0;margin:0;min-height:0;font-size:12.5px}#job:not(:empty){min-height:34px}
+#jobbar{bottom:0}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:auto;margin:0;overflow:visible;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:var(--bg);border-top:2px solid var(--ink)}
+nav button{flex-direction:column;justify-content:center;gap:4px;height:56px;padding:0;font:700 10.5px/1 var(--disp);letter-spacing:-.01em;min-width:0;-webkit-tap-highlight-color:transparent}
+nav button:is([data-v=play],[data-v=openings],[data-v=endings],[data-v=progress]){display:none}
+#more{display:flex}
+nav .ni{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:square;stroke-linejoin:miter}
+nav button.on::after{top:-2px;bottom:auto;left:30%;right:30%;height:4px}
+nav button>i{position:absolute;top:6px;left:calc(50% + 7px)}
+#due,#dueop,#dueeg,#duemore{font-size:9.5px;padding:3px 4px}
+main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
+dialog{padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+}
+@media(max-width:700px){
+.pg{grid-template-columns:minmax(0,1fr)}.pg .hd{flex-wrap:wrap;gap:10px 20px}.pg .hd .btn{white-space:normal}
+/* «Ещё» — лист снизу экрана, как в iOS */
+dialog:has(.more){margin:auto 0 0;width:100vw;max-width:100vw;border-left:0;border-right:0;border-bottom:0}
+}
+@media(max-width:700px){.ctl button{flex:1 1 0;min-width:0;padding:0 2px;font-size:12.5px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden}.ctl button:has(svg){flex:0 0 34px}}

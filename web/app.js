@@ -49,6 +49,17 @@ const cs = c => `<i class="cs ${c}"></i>`;
 const plural = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? b : c);
 const ICO = { first: 'M3 2h3v14H3zM16 2v14L7 9z', prev: 'M14 2v14L4 9z', next: 'M4 2v14l10-7z', last: 'M12 2h3v14h-3zM2 2v14l9-7z', flip: 'M5 1l4 5H6v7H4V6H1zM13 17l-4-5h3V5h2v7h3z' };
 const ico = k => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${ICO[k]}"/></svg>`;
+// Иконки нижних вкладок на телефоне. На компьютере их не видно.
+const NAV_ICO = {
+  today: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3v3H8z', library: 'M4 6h16M4 12h16M4 18h10',
+  review: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20', train: 'M13 3 5 13h6l-1 8 8-10h-6z',
+  more: 'M5 12h.01M12 12h.01M19 12h.01', play: 'M12 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM9.5 10 8 16h8l-1.5-6M6 20h12v-4H6z',
+  openings: 'M3 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H3zM21 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z', endings: 'M5 21V4h12l-2.5 4L17 12H5',
+  progress: 'M4 20V11M10 20V5M16 20v-6M2 20h20', gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1',
+  theme: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18',
+};
+const navIco = k => `<svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="${NAV_ICO[k]}"/></svg>`;
+const MORE = ['play', 'openings', 'endings', 'progress']; // на телефоне эти разделы живут в «Ещё»
 
 let db = { games: [], nicks: [], ccNick: '', liNick: '', preset: 'normal', srs: {}, theme: 'auto', board: 'graphite', level: 'auto', device: 'gpu', play: null, auto: true, sound: true, xai: true, ai: { ...AiCoach.DEFAULT_AI }, tac: null, days: {}, plan: null, seen: null };
 let book = {}, view = 'library', queue = [], running = null;
@@ -361,7 +372,7 @@ function jobLabel() {
   $('#job').textContent = running ? (bp && bulk?.ids.includes(running.id) ? `Разбор всех: ${bp.done + 1} из ${bp.total}, позиция ${running.i} из ${running.n}` : `Разбираю ${running.i} из ${running.n}` + (queue.length ? `, в очереди ${queue.length}` : '')) : '';
   const b = $('#jobbar'); b.classList.toggle('on', !!running); if (running) b.style.setProperty('--p', 100 * running.i / running.n + '%');
   const w = $('.ac.run'); if (w && running) w.textContent = Math.round(100 * running.i / running.n) + '%';
-  $('#due').textContent = duePuzzles().length + dueTacs().length || ''; $('#dueop').textContent = dueLines().length + (warming ? 0 : R.due().length) + Traps.due().length || ''; $('#dueeg').textContent = Endings.dueEndings().length || '';
+  $('#due').textContent = duePuzzles().length + dueTacs().length || ''; $('#dueop').textContent = dueLines().length + (warming ? 0 : R.due().length) + Traps.due().length || ''; $('#dueeg').textContent = Endings.dueEndings().length || ''; $('#duemore').textContent = (+$('#dueop').textContent || 0) + (+$('#dueeg').textContent || 0) || '';
 }
 
 // ---------- доска ----------
@@ -1419,10 +1430,24 @@ function render() { ({ today: Today.renderToday, library: renderLibrary, play: P
 function go(v) {
   view = v; stopLive(); Voice.stop(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); Think.stop(); Traps.stop(); demoId++; $('.tip').style.display = 'none';
   if (byMouse) main.focus({ preventScroll: true });
-  document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  $('#more').classList.toggle('on', MORE.includes(v));
+  document.querySelectorAll('#nav button[data-v]').forEach(b => { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   main.scrollTop = 0; render(); jobLabel();
 }
-document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.v));
+document.querySelectorAll('#nav button[data-v]').forEach(b => { b.insertAdjacentHTML('afterbegin', navIco(b.dataset.v)); b.onclick = () => go(b.dataset.v); });
+$('#more').insertAdjacentHTML('afterbegin', navIco('more'));
+$('#more').onclick = moreSheet;
+// «Ещё» на телефоне: разделы, которым не хватило места внизу, настройки и тема.
+function moreSheet() {
+  const name = v => document.querySelector(`#nav [data-v=${v}]`).childNodes[1].textContent.trim();
+  const due = { openings: $('#dueop').textContent, endings: $('#dueeg').textContent };
+  const row = (k, text, n = '') => `<button data-k="${k}" class="${view === k ? 'on' : ''}">${navIco(k)}<span>${esc(text)}</span>${n ? `<i>${esc(n)}</i>` : ''}</button>`;
+  const d = dialog(`<div class="more">${MORE.map(v => row(v, name(v), due[v])).join('')}${row('gear', 'Настройки')}${row('theme', themeNow() === 'black' ? 'Светлая тема' : 'Тёмная тема')}</div>`);
+  d.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    const k = b.dataset.k; d.close();
+    if (k === 'gear') settings(); else if (k === 'theme') $('#theme').click(); else go(k);
+  });
+}
 Progress.init({ main, db: () => db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY });
 Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => { Today.mark(k); if (k === 'e') Proof.log(db, ['endgame']); }, jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
 Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, save, running: () => running, autoIds, FOE });
