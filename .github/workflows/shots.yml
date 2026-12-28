@@ -1,4 +1,5 @@
-# Скриншоты и кадры гифок для README: собирает ChessCoach.exe и снимает его с демо-базой (tools/shots).
+# Скриншоты и кадры гифок для README: собирает ChessCoach.exe и снимает его с демо-базой (tools/shots),
+# телефон снимает веб-версию в WebKit, движке Safari. Заодно меряет, теряет ли кадры заставка exe.
 # Запуск: вкладка Actions → «Скриншоты» → Run workflow. Результат — архив shots в итогах запуска
 # и в черновике релиза shots-<номер запуска> (черновик виден только владельцам репозитория).
 name: Скриншоты
@@ -6,14 +7,14 @@ name: Скриншоты
 on:
   workflow_dispatch:
   push:
-    branches: ['docs/**']
-    paths: ['tools/shots/**', '.github/workflows/shots.yml']
+    branches: ['docs/**', 'fix/**']
+    paths: ['tools/shots/**', 'tools/bench/splash-trace.mjs', 'web/**', '.github/workflows/shots.yml']
 
 permissions:
   contents: write # черновик релиза с архивом снимков
 
 jobs:
-  shots:
+  desktop:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -30,15 +31,43 @@ jobs:
           foreach ($r in 'HKLM:','HKCU:') { $k="$r\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"; New-Item -Force $k | Out-Null; Set-ItemProperty $k 'ChessCoach.exe' '--remote-debugging-port=9334 --force-prefers-no-reduced-motion' }
       - name: Съёмка
         run: node tools/shots/shots.mjs --out shots
+      - name: Замер заставки
+        run: node tools/bench/splash-trace.mjs --runs 3
       - uses: actions/upload-artifact@v4
         with:
-          name: shots
+          name: desktop
           path: shots
           retention-days: 7
+
+  phone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: WebKit
+        run: npm i --no-save playwright@1 && npx playwright install --with-deps webkit
+      - name: Съёмка
+        run: node tools/shots/phone.mjs --out shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone
+          path: shots
+          retention-days: 7
+
+  publish:
+    needs: [desktop, phone]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: shots
+          merge-multiple: true
       - name: Черновик релиза с архивом
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          Compress-Archive -Path shots/* -DestinationPath shots.zip
+          (cd shots && zip -qr ../shots.zip .)
           gh release create "shots-${{ github.run_id }}" shots.zip --draft --title "Снимки для README ${{ github.run_id }}" --notes "Черновик для разработки, не релиз." --target "${{ github.sha }}"
