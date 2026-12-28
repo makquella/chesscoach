@@ -36,7 +36,7 @@ function show() {
   box = document.createElement('div');
   box.id = 'splash';
   box.innerHTML = `<div class="spl-bg"></div><div class="spl-in"><div class="spl-t"><div class="spl-b"></div>
-    <div class="spl-c">${by.map(c => `<i style="--n:${c.n};--x:${c.dx * 100}%;--y:${c.dy * 100}%">${knight(FROM + c.x * CELL, FROM + c.y * CELL, CELL)}</i>`).join('')}</div>
+    <div class="spl-c">${by.map(c => `<i style="--n:${c.n};--x:${c.dx * 100}%;--y:${c.dy * 100}%"><span>${knight(FROM + c.x * CELL, FROM + c.y * CELL, CELL)}</span></i>`).join('')}</div>
     <div class="spl-w">${knight(FROM, FROM, SIDE)}</div></div>
     <b>Chess Coach</b><p id="spl-note" role="status">Загружаю партии</p></div>`;
   document.body.append(box);
