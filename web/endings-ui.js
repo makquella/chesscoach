@@ -17,30 +17,34 @@ export function reset() { eg = null; cg = null; }
 export function ownEndings() {
   const out = [];
   for (const g of D.db().games) {
+    if (out.length === 12) break;
     if (!g.an || !g.hero) continue;
     const black = g.start.split(' ')[1] === 'b'; let b = null;
     g.an.notes.forEach((n, i) => {
       if (n.ph !== 2 || n.loss < 10 || ((i % 2 === 0) !== black ? 'w' : 'b') !== g.hero) return;
       const w = C.winFor(g.an.ev[i], g.hero), after = C.winFor(g.an.ev[i + 1], g.hero);
       const goal = w >= 80 ? 'win' : w >= 40 && w < 65 && after < LOST ? 'draw' : null;
-      if (goal && (!b || n.loss > b.loss)) b = { id: g.id + ':' + i, own: true, g, i, goal, loss: n.loss, name: `${g.white} – ${g.black}`, how: `В партии после ${C.fig(C.replay(g)[i].san)} шансы на победу упали с ${Math.round(w)}% до ${Math.round(after)}%. Доиграй эту позицию лучше.` };
+      if (goal && (!b || n.loss > b.loss)) b = { id: g.id + ':' + i, own: true, g, i, goal, loss: n.loss, name: `${g.white} – ${g.black}`,
+        // Ход берём из партии, только когда текст понадобился: список строится при каждой смене экрана.
+        get how() { return `В партии после ${C.fig(C.replay(g)[i].san)} шансы на победу упали с ${Math.round(w)}% до ${Math.round(after)}%. Доиграй эту позицию лучше.`; } };
     });
     if (b) out.push(b);
   }
-  return out.slice(0, 12);
+  return out;
 }
 
 // «Дожми перевес»: позиции любой фазы, где у игрока было >= 85% шансов, но партия не выиграна.
 export function conversionPositions(games) {
   const out = [];
   for (const g of games || []) {
+    if (out.length === 12) break;
     if (!g.an || !g.hero || g.result === '*') continue;
     const won = (g.result === '1-0' && g.hero === 'w') || (g.result === '0-1' && g.hero === 'b');
     if (won) continue;
-    const mvs = C.replay(g);
+    const black = g.start.split(' ')[1] === 'b';
     let peak = -1, peakW = 0;
-    for (let i = 0; i < mvs.length; i++) {
-      if (mvs[i].color !== g.hero) continue;
+    for (let i = 0; i < g.moves.length; i++) {
+      if (((i % 2 === 0) !== black ? 'w' : 'b') !== g.hero) continue;
       const w = C.winFor(g.an.ev[i], g.hero);
       if (w >= 85 && w > peakW) { peak = i; peakW = w; }
     }
@@ -53,7 +57,7 @@ export function conversionPositions(games) {
       });
     }
   }
-  return out.slice(0, 12);
+  return out;
 }
 
 export const egKey = p => (p.conv ? 'cv:' : 'eg:') + p.id;

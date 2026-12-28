@@ -1,0 +1,24 @@
+/* Заставка при запуске, только Windows (подключает theme.js). Клетки, доска под ними и логотип — в цветах темы. */
+#splash{--s:max(160px,round(down,min(40vh,320px),32px));position:fixed;inset:0;z-index:56;pointer-events:none;user-select:none}
+/* Шапка остаётся на месте: за неё можно тащить окно, справа работают кнопки. */
+.spl-bg{position:absolute;inset:calc(var(--h) - var(--top-pad)) 0 0;background:var(--bg)}
+.spl-in{position:absolute;inset:calc(var(--h) - var(--top-pad)) 0 0;display:grid;justify-items:center;align-content:center}
+.spl-t{position:relative;width:var(--s);height:var(--s);will-change:transform}
+.spl-b,.spl-c,.spl-w{position:absolute;inset:0}
+.spl-b{background:repeating-conic-gradient(var(--t2) 0 25%,var(--t1) 0 50%) 0 0/25% 25%}
+.spl-c{display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr)}
+.spl-c i,.spl-w{background:var(--ink);fill:var(--bg)}
+.spl-c svg,.spl-w svg{display:block;width:100%;height:100%}
+.spl-w{opacity:0;will-change:opacity}
+/* Сборка: 64 клетки по 9 мс друг за другом. Потом конь продолжает обход, пока идёт загрузка: круг за 5,76 с, 90 мс на ход. */
+.spl-c i{will-change:transform,opacity;animation:spl-in .32s cubic-bezier(.23,1,.32,1) calc(var(--n)*9ms) backwards,spl-hop 5.76s linear calc(1.1s + var(--n)*90ms) infinite}
+@keyframes spl-in{from{transform:translate(var(--x),var(--y)) scale(.6);opacity:0}}
+@keyframes spl-hop{0%{transform:none;animation-timing-function:cubic-bezier(.23,1,.32,1)}2.2%{transform:scale(.3);animation-timing-function:cubic-bezier(.77,0,.175,1)}11%,to{transform:none}}
+#splash b{font:800 26px/1 var(--disp);letter-spacing:-.03em;margin-top:28px;animation:spl-up .32s cubic-bezier(.23,1,.32,1) .3s backwards}
+/* Пояснение нужно, только если загрузка затянулась. */
+#splash p{color:var(--mut);margin-top:10px;height:21px;animation:spl-up .24s cubic-bezier(.23,1,.32,1) 1.6s backwards}
+@keyframes spl-up{from{opacity:0;transform:translateY(8px)}}
+/* Пока заставка на экране, в шапке только пустой квадрат для логотипа и кнопки окна. */
+.boot .logo .fg{visibility:hidden}
+.boot header :is(#nav,#job,#gear,#theme){opacity:0}
+.boot-out header :is(#nav,#job,#gear,#theme){opacity:1;transition:opacity .24s cubic-bezier(.23,1,.32,1) .12s}

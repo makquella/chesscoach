@@ -1,6 +1,7 @@
 // «Мой репертуар»: дерево дебютов из своих партий и позиции, где в дебюте уходят очки.
 import { Chess } from './lib/chess.js';
 import * as C from './core.js';
+import { sliced, drain } from './idle.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
 const TREE = 12;   // сколько полуходов в дереве
@@ -12,10 +13,13 @@ const pts = g => g.result === '1/2-1/2' ? 'd' : g.result === '*' ? null : (g.res
 const own = g => !!(g.an && g.hero && g.an.notes?.length && g.an.ev?.length && C.epd(g.start) === START);
 
 // Дерево ходов по цвету и дыры. Чистая функция: на входе партии, на выходе { tree, holes }.
-export function build(games) {
+export const build = games => drain(steps(games));
+// Тот же расчёт по шагам: после каждой партии его можно прервать.
+export function* steps(games) {
   const tree = { w: node(), b: node() }, map = new Map();
   for (const g of games) {
     if (!own(g)) continue;
+    yield;
     const mvs = C.replay(g), { notes } = g.an, p = pts(g), me = g.hero;
     // дерево
     let nd = tree[me]; nd.n++; if (p) { nd.f++; nd.s += PTS[p]; }
@@ -33,11 +37,11 @@ export function build(games) {
     for (const j of [out + 1, out + 3]) if (mvs[j] && C.isSerious(notes[j]?.cls)) { add(map, g, mvs, j, 'foe'); break; }
   }
   // Частая ветка с плохим счётом: свой ход, сыгранный хотя бы трижды, принёс не больше трети очков.
-  const walk = nd => { for (const k of nd.kids.values()) {
-    if (k.mine && k.n >= 3 && k.f >= 3 && k.s / k.f <= .35 && k.loss / k.n >= 3) for (const { g, i } of k.at) add(map, g, C.replay(g), i, 'score');
-    walk(k);
+  const walk = function* (nd) { for (const k of nd.kids.values()) {
+    if (k.mine && k.n >= 3 && k.f >= 3 && k.s / k.f <= .35 && k.loss / k.n >= 3) for (const { g, i } of k.at) { add(map, g, C.replay(g), i, 'score'); yield; }
+    yield* walk(k);
   } };
-  walk(tree.w); walk(tree.b);
+  yield* walk(tree.w); yield* walk(tree.b);
   const holes = [...map.values()].map(h => {
     const ms = [...h.moves.values()].filter(x => x.lan !== h.best).sort((a, b) => b.n - a.n);
     const res = { ...h, usual: ms[0], moves: ms, games: h.games.size, avg: h.loss / h.games.size, kinds: [...h.kinds] };
@@ -103,12 +107,25 @@ let treeSide = 'w', treePath = [], treeMaia = null;
 // h: { main, db(), view(), save, jobLabel, slab, setBoard, makeBoard, mini, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo, engine, sleep, openGame, back, INTERVAL, DAY }
 export function init(h) { H = h; }
 
+let job = null; // расчёт, который prepare() ведёт в фоне: { sig, it }
+const signature = () => {
+  const gs = H.db().games;
+  return H.db().nicks.join(',') + '|' + gs.map(g => `${g.id}:${g.hero || ''}:${g.an?.v || ''}:${g.an?.preset || ''}:${g.an?.acc?.w ?? ''}:${g.an?.acc?.b ?? ''}`).join(';');
+};
 function ensure() {
   if (!H) return memo;
-  const gs = H.db().games;
-  const sig = H.db().nicks.join(',') + '|' + gs.map(g => `${g.id}:${g.hero || ''}:${g.an?.v || ''}:${g.an?.preset || ''}:${g.an?.acc?.w ?? ''}:${g.an?.acc?.b ?? ''}`).join(';');
-  if (memo.sig !== sig) memo = { sig, ...build(gs) };
+  const sig = signature();
+  if (memo.sig !== sig) {
+    // Понадобился раньше, чем закончил фон: досчитываем остаток, а не начинаем заново.
+    memo = { sig, ...drain(job?.sig === sig ? job.it : steps(H.db().games)) };
+    job = null;
+  }
   return memo;
+}
+// Считает репертуар кусками, чтобы первое обращение к нему не остановило окно.
+export async function prepare() {
+  const my = job = { sig: signature(), it: steps(H.db().games) }, res = await sliced(my.it);
+  if (job === my) { memo = { sig: my.sig, ...res }; job = null; }
 }
 export const holes = () => ensure().holes;
 export const treeOf = () => ensure().tree;
