@@ -135,11 +135,6 @@ c = backdrop(3 * 500 + 2 * 70 + 2 * 90, p1.height + 160)
 for i, ph in enumerate([p2, p1, p3]):
     drop(c, ph, (90 + i * (ph.width + 70), 80), blur=36, alpha=200)
 save(c, 'phone', 1600)
-p1, p2 = phone(load('phone-dark-today'), 500), phone(load('phone-dark-review'), 500)
-c = backdrop(1200, p1.height + 160)
-drop(c, p1, (70, 80), blur=36, alpha=200)
-drop(c, p2, (1200 - 70 - p2.width, 80), blur=36, alpha=200)
-save(c, 'phone-dark', 1200)
 
 
 # Гифки из кадров с временем в имени.
