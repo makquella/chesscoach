@@ -122,10 +122,6 @@ await film(p, 'review', async () => {
   await sleep(700);
   for (let i = 0; i < 10; i++) { await key(p, 'ArrowRight'); await sleep(i === 9 ? 2600 : 700); }
 });
-// Гифка: обход экранов.
-await film(p, 'tour', async () => {
-  for (const v of ['today', 'review', 'openings', 'progress', 'endings']) { await nav(p, v); await sleep(1900); }
-});
 // Вид на телефоне: та же вёрстка, что на сайте и в приложении для iPhone, без шапки окна Windows.
 await size(p, 390, 844, 3, true);
 await p.run(`document.documentElement.classList.remove('win-app', 'win-max'); document.getElementById('wctl')?.remove(); 1`);

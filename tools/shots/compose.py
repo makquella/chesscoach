@@ -4,7 +4,7 @@ python3 tools/shots/compose.py папка-со-снимками docs/media
 Нужны Pillow и ffmpeg.
 """
 import os, sys, subprocess, tempfile
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
@@ -51,8 +51,27 @@ def window(img, width):
     return rounded(img, max(8, width // 90))
 
 
+def status_bar(img):
+    """Сверху место под вырез и часы, как на настоящем телефоне: снимок сдвигается вниз."""
+    top = round(img.height * .055)
+    out = Image.new('RGBA', img.size, img.getpixel((5, 5)))
+    out.alpha_composite(img.crop((0, 0, img.width, img.height - top)), (0, top))
+    ink = (13, 13, 14, 255) if sum(img.getpixel((5, 5))[:3]) > 380 else (250, 250, 250, 255)
+    d = ImageDraw.Draw(out)
+    try:
+        f = ImageFont.truetype('DejaVuSans-Bold.ttf', round(top * .36))
+    except OSError:
+        f = ImageFont.load_default()
+    d.text((round(img.width * .11), round(top * .52)), '9:41', font=f, fill=ink, anchor='lm')
+    x = img.width - round(img.width * .11)
+    d.rounded_rectangle((x - round(top * .5), round(top * .4), x, round(top * .64)), 4, outline=ink, width=3)
+    d.rectangle((x - round(top * .46), round(top * .44), x - round(top * .12), round(top * .6)), fill=ink)
+    return out
+
+
 def phone(img, width):
     """Корпус телефона вокруг снимка 390×844."""
+    img = status_bar(img)
     bez = round(width * .045)
     inner_w = width - 2 * bez
     scr = img.resize((inner_w, round(img.height * inner_w / img.width)), Image.LANCZOS)
@@ -131,4 +150,24 @@ def gif(film, name, width=1100, fps=15):
 
 
 gif('review', 'review')
-gif('tour', 'tour')
+
+
+# Обход экранов из снимков: каждый экран держится две секунды и плавно сменяется следующим.
+def tour(names, name, width=1000, hold=2.2, fade=2, step=.08):
+    frames = [load(n).convert('RGB').resize((width, round(1800 * width / 2880)), Image.LANCZOS) for n in names]
+    with tempfile.TemporaryDirectory() as t:
+        lst, k = [], 0
+        for i, a in enumerate(frames):
+            b = frames[(i + 1) % len(frames)]
+            seq = [(a, hold)] + [(Image.blend(a, b, j / (fade + 1)), step) for j in range(1, fade + 1)]
+            for im, dur in seq:
+                im.save(f'{t}/{k:04d}.png'); lst.append(f"file '{t}/{k:04d}.png'\nduration {dur}"); k += 1
+        lst.append(f"file '{t}/0000.png'")
+        open(f'{t}/list.txt', 'w').write('\n'.join(lst) + '\n')
+        out = os.path.join(OUT, name + '.gif')
+        vf = 'split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=5'
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', f'{t}/list.txt', '-vf', vf, '-vsync', 'vfr', '-loop', '0', out], check=True)
+    print(name, k, 'кадров', os.path.getsize(out) // 1024, 'КБ')
+
+
+tour(['today', 'review', 'openings', 'train', 'endings', 'progress'], 'tour')
