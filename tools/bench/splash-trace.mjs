@@ -13,7 +13,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const opt = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
 const EXE = path.resolve(opt('exe', path.join(ROOT, 'dist', 'ChessCoach.exe'))), RUNS = +opt('runs', 3), PORT = +opt('port', 9334);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink.user_timing', 'toplevel', 'v8.execute', 'cc', 'viz', 'gpu', 'benchmark'].join(',');
+const CATS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink.user_timing', 'toplevel', 'v8.execute', 'cc', 'viz', 'gpu', 'benchmark', 'blink.animations', 'devtools.timeline.async'].join(',');
 
 async function attach(proc) {
   for (const end = Date.now() + 90000; Date.now() < end;) {
@@ -90,10 +90,16 @@ function analyse(ev) {
     return [...by].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, d]) => `${k} ${Math.round(d / 1000)} мс`);
   };
   for (const g of gaps) g.busy = during(shown + g.at * 1000, shown + (g.at + g.ms) * 1000);
+  // Анимации, которые браузер не смог отдать потоку композитора: они идут на главном потоке и встают вместе с ним.
+  const failed = new Map();
+  for (const e of ev) if (e.name === 'Animation' && e.args?.data?.compositeFailed) {
+    const d = e.args.data, k = `${d.name || 'без имени'}: причина ${d.compositeFailed}${d.unsupportedProperties?.length ? ', свойства ' + d.unsupportedProperties.join(' ') : ''}`;
+    failed.set(k, (failed.get(k) || 0) + 1);
+  }
   const marks = ev.filter(e => (e.cat || '').includes('user_timing') && e.ts >= shown - 1e6 && e.ts <= gone).map(e => `${e.name} ${ms(e.ts)}`);
   return {
     frames: kind, drawn: draws.length, splashMs: ms(gone), leaveAt: leave && ms(leave),
-    marks: [...new Set(marks)], gaps, worstGap: Math.max(0, ...gaps.map(g => g.ms)),
+    failed: [...failed].map(([k, n]) => `${k} ×${n}`), marks: [...new Set(marks)].filter(m => /splash|ui-ready/.test(m)), gaps, worstGap: Math.max(0, ...gaps.map(g => g.ms)),
     long: tasks.filter((t, i) => tasks.findIndex(x => x.ts === t.ts) === i).sort((a, b) => b.dur - a.dur).slice(0, 8).map(t => ({ at: ms(t.ts), ms: Math.round(t.dur / 1000), what: what(t) })),
   };
 }
@@ -108,6 +114,7 @@ for (let r = 0; r < RUNS; r++) {
   console.log(`\n=== запуск ${r + 1}: кадров ${res.drawn} (${res.frames}), заставка ${res.splashMs} мс, начала уходить на ${res.leaveAt} мс, худшая пауза между кадрами ${res.worstGap} мс`);
   if (res.error) console.log(res);
   console.log('  отметки: ' + (res.marks || []).join(', '));
+  console.log('  не на композиторе: ' + ((res.failed || []).join('; ') || 'все анимации на композиторе'));
   for (const g of res.gaps || []) console.log(`  пауза ${g.ms} мс после ${g.at} мс, в это время:\n    ${g.busy.join('\n    ')}`);
   for (const t of res.long || []) console.log(`  долгая задача ${t.ms} мс на ${t.at} мс:\n    ${t.what.join('\n    ')}`);
 }
