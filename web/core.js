@@ -79,16 +79,68 @@ export function parseGame(pgn) {
 }
 
 const replays = new Map();
+const REPLAY_CACHE_MAX = 500;
+const heads = new Map();
+const HEAD_CACHE_MAX = 4000;
+
+function replaySig(g) {
+  const m = g.moves || [];
+  return (g.start || '') + '|' + m.length + '|' + m.join(',');
+}
+
+function headSig(g, n) {
+  const m = g.moves || [];
+  const lim = Math.min(n, m.length);
+  let s = (g.start || '') + '|' + n + '|';
+  for (let i = 0; i < lim; i++) s += (i ? ',' : '') + m[i];
+  return s;
+}
+
 export function replay(g) {
-  let r = replays.get(g.id);
-  if (!r) {
-    const ch = new Chess(g.start);
-    for (const u of g.moves) ch.move(uciMove(u));
-    r = ch.history({ verbose: true });
-    if (replays.size > 40) replays.delete(replays.keys().next().value);
-    replays.set(g.id, r);
+  const sig = replaySig(g);
+  const key = g.id || sig;
+  const entry = replays.get(key);
+  if (entry && entry.sig === sig) {
+    replays.delete(key);
+    replays.set(key, entry);
+    return entry.r;
   }
+  const ch = new Chess(g.start);
+  for (const u of g.moves) ch.move(uciMove(u));
+  const r = ch.history({ verbose: true });
+  replays.delete(key);
+  replays.set(key, { sig, r });
+  if (replays.size > REPLAY_CACHE_MAX) replays.delete(replays.keys().next().value);
   return r;
+}
+
+// Первые n полуходов в SAN с пробелом на конце (формат для регэкспов дебютов).
+// Отдельный кэш с проверкой сигнатуры: не прогоняет всю партию и не вымывает кэш полных прогонов.
+export function replayHead(g, n = 8) {
+  const sig = headSig(g, n);
+  const key = g.id ? g.id + ':' + n : sig;
+  const entry = heads.get(key);
+  if (entry && entry.sig === sig) {
+    heads.delete(key);
+    heads.set(key, entry);
+    return entry.head;
+  }
+  const fullKey = g.id || replaySig(g);
+  const full = replays.get(fullKey);
+  let head;
+  if (full && full.sig === replaySig(g)) {
+    head = full.r.slice(0, n).map(m => m.san).join(' ') + ' ';
+  } else {
+    const ch = new Chess(g.start);
+    const m = g.moves || [];
+    const lim = Math.min(n, m.length);
+    for (let i = 0; i < lim; i++) ch.move(uciMove(m[i]));
+    head = ch.history().join(' ') + ' ';
+  }
+  heads.delete(key);
+  heads.set(key, { sig, head });
+  if (heads.size > HEAD_CACHE_MAX) heads.delete(heads.keys().next().value);
+  return head;
 }
 export function pvSans(fen, pv, n = 8) {
   const ch = new Chess(fen), out = [];

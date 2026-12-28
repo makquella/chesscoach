@@ -10,6 +10,7 @@ import { maia, LEVELS, nearest, adjustRating, skipMaia, BROWSER } from './maia.j
 // В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
 const FOE = BROWSER ? 'Stockfish' : 'Maia';
 import { OPENINGS } from './openings.js';
+import { computeAllOpStats, pickWeakest } from './opstats.js';
 import * as T from './tactics.js';
 import { sound } from './sound.js';
 import * as Tm from './time.js';
@@ -1276,22 +1277,13 @@ function opStart(c) {
   while (all.every(a => a[i] && a[i] === all[0][i])) i++;
   return i;
 }
-// Результаты игрока в дебюте: разобранные партии и загруженные месяцы chess.com.
-function opStats(c) {
-  const seen = new Set(), r = { n: 0, s: 0 };
-  const add = (url, side, head, pts) => { if (side !== c.side || pts == null || (url && seen.has(url)) || !c.key.test(head)) return; if (url) seen.add(url); r.n++; r.s += pts; };
-  for (const g of db.games) if (g.hero) add(g.url, g.hero, C.replay(g).slice(0, 8).map(m => m.san).join(' ') + ' ', { d: .5, 1: 1, 0: 0 }[score(g)]);
-  for (const g of Object.values(cc.cache).flatMap(d => Object.values(d).flat())) {
-    g.head ??= g.pgn.replace(/^\[.*\]$/gm, '').replace(/\{[^}]*\}/g, '').replace(/\d+\.+/g, ' ').trim().split(/\s+/).slice(0, 8).join(' ') + ' ';
-    add(g.url, g.side, g.head, { 'Победа': 1, 'Поражение': 0, 'Ничья': .5 }[g.res]);
-  }
-  return r;
-}
+// Результаты игрока по всем дебютам: один проход по партиям и загруженным месяцам chess.com.
+const allOpStats = () => computeAllOpStats(COURSES, db.games, cc.cache, score);
 let opn = null, les = null; // открытый дебют и идущий урок
 function renderOpenings() { les ? renderLesson() : opn ? renderCourse() : renderOpList(); }
 function renderOpList() {
-  const due = dueLines(), st = new Map(COURSES.map(c => [c, opStats(c)]));
-  const weak = weakest(), s = weak && st.get(weak);
+  const due = dueLines(), st = allOpStats();
+  const weak = weakest(st), s = weak && st.get(weak);
   const row = c => { const s = st.get(c); return `<button class="oprow" data-c="${c.id}"><span class="mini"></span><span class="ot"><b>${esc(c.name)}</b><span class="mv1">${rich(C.fig(C.numbered(DEFAULT_POSITION, c.lines[0].pgn.split(' ').slice(0, 5))))}</span>
     <span class="sq" role="img" aria-label="Выучено ${c.lines.filter((l, k) => db.srs[opKey(c, k)]?.box).length} из ${c.lines.length}">${c.lines.map((l, k) => `<i class="${opState(c, k)}"></i>`).join('')}</span>${s.n ? `<small>${plural(s.n, 'партия', 'партии', 'партий')}, ${Math.round(100 * s.s / s.n)}% очков</small>` : ''}</span></button>`; };
   main.innerHTML = `<div class="ops"><div class="oph"><div><h1>Дебюты</h1><p>${weak ? `Больше всего очков уходит здесь: ${esc(weak.name)}, ${plural(s.n, 'партия', 'партии', 'партий')}, ${Math.round(100 * s.s / s.n)}% очков. Начни с этого дебюта.` : 'Выбери один дебют за белых и пару за чёрных: ответ на e4 и ответ на d4. Этого хватит надолго.'}</p></div>
@@ -1312,8 +1304,7 @@ const opBack = () => { les = opn = null; main.scrollTop = 0; renderOpenings(); }
 R.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, badgeShape, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, engine, sleep, toast, openGame, maiaPolicy: pos => maia.policy(heroLevel(), pos), maiaDead: () => !!maia.dead, sparring: h => Play.sparring(h.fen, h.side, { mode: 'coach' }), back: opBack, INTERVAL, DAY, mini: opMini });
 Struct.init({ db: () => db, esc, plural, mini: opMini, sparring: (fen, side) => Play.sparring(fen, side, { mode: 'coach' }) });
 Traps.init({ main, db: () => db, view: () => view, save, jobLabel, slab, setBoard, makeBoard, arrow, rich, esc, ico, cs, col, plural, promo: promoIfNeeded, sleep, back: opBack, INTERVAL, DAY, mini: opMini });
-const weakest = () => { const st = new Map(COURSES.map(c => [c, opStats(c)])); return COURSES.filter(c => st.get(c).n >= 3 && c.lines.some((l, k) => opState(c, k) === 'new')).sort((a, b) => lost(st.get(b)) - lost(st.get(a)))[0]; };
-const lost = s => s.n - s.s;
+const weakest = (st = allOpStats()) => pickWeakest(COURSES, st, (c, k) => opState(c, k) === 'new');
 // Как часто живые игроки твоего уровня выбирают каждый вариант: перемножаем вероятности ответов соперника до развилки.
 async function opOdds(c) {
   const lv = heroLevel(), memo = {}, from = opStart(c);
