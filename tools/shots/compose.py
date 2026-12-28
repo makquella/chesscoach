@@ -79,6 +79,10 @@ def phone(img, width):
     d = ImageDraw.Draw(body)
     d.rounded_rectangle((0, 0, width - 1, h - 1), round(width * .16), fill=(10, 10, 11, 255), outline=(70, 70, 76, 255), width=3)
     body.alpha_composite(rounded(scr, round(width * .12)), (bez, bez))
+    # Полоска «Домой» внизу экрана.
+    hw, hy = round(width * .34), h - bez - round(width * .035)
+    hc = (13, 13, 14, 255) if sum(scr.getpixel((scr.width // 2, scr.height - 4))[:3]) > 380 else (250, 250, 250, 255)
+    d.rounded_rectangle(((width - hw) // 2, hy - 5, (width + hw) // 2, hy + 5), 5, fill=hc)
     iw, ih = round(width * .3), round(width * .085)
     d.rounded_rectangle(((width - iw) // 2, bez + round(width * .03), (width + iw) // 2, bez + round(width * .03) + ih), ih // 2, fill=(0, 0, 0, 255))
     return body
@@ -127,9 +131,9 @@ save(c, 'themes', 1600)
 
 # Телефоны: разбор, «Сегодня» и меню «Ещё».
 p1, p2, p3 = phone(load('phone-review'), 500), phone(load('phone-today'), 500), phone(load('phone-more'), 500)
-c = backdrop(1700, p1.height + 160)
+c = backdrop(3 * 500 + 2 * 70 + 2 * 90, p1.height + 160)
 for i, ph in enumerate([p2, p1, p3]):
-    drop(c, ph, (60 + i * (ph.width + 70), 80), blur=36, alpha=200)
+    drop(c, ph, (90 + i * (ph.width + 70), 80), blur=36, alpha=200)
 save(c, 'phone', 1600)
 p1, p2 = phone(load('phone-dark-today'), 500), phone(load('phone-dark-review'), 500)
 c = backdrop(1200, p1.height + 160)

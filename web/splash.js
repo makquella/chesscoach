@@ -66,7 +66,8 @@ export function finish() {
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tile = box.querySelector('.spl-t'), whole = box.querySelector('.spl-w'), home = document.querySelector('.logo .fg');
     const a = tile.getBoundingClientRect(), b = home?.getBoundingClientRect(), fly = !calm && b?.width > 0;
-    const out = (sel, ms) => box.querySelectorAll(sel).forEach(el => el.animate({ opacity: 0 }, { duration: ms, easing: OUT, fill: 'forwards' }));
+    // Своя CSS-анимация появления у текста уже кончилась, но рядом с ней новую браузер не отдаёт видеокарте: снимаем.
+    const out = (sel, ms) => box.querySelectorAll(sel).forEach(el => { el.style.animation = 'none'; el.animate({ opacity: 0 }, { duration: ms, easing: OUT, fill: 'forwards' }); });
     out('.spl-bg', FADE); out('b,p,.spl-b', 120);
     if (fly) {
       // Конь мог быть посреди обхода: целый логотип закрывает клетки и дальше летит он один.

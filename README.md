@@ -87,9 +87,9 @@
 
 ### На телефоне
 
-Тот же тренер работает [в браузере](https://chesscoach-31r.pages.dev/) и [приложением на iPhone](docs/ios-install.md): Stockfish считает прямо на телефоне.
+Тот же тренер работает [в браузере](https://chesscoach-31r.pages.dev/) и [приложением на iPhone](docs/ios-install.md): Stockfish считает прямо на телефоне, а главные разделы под рукой во вкладках внизу экрана, как в обычных приложениях iPhone.
 
-<p align="center"><img src="docs/media/phone.png" alt="Экраны «Сегодня» и разбор на iPhone" width="80%"></p>
+<p align="center"><img src="docs/media/phone.png" alt="«Сегодня», разбор и меню «Ещё» на iPhone" width="100%"></p>
 
 ## Установка
 
