@@ -42,7 +42,10 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: true
           generate_release_notes: true
-          files: out/ChessCoach.exe
+          files: |
+            out/ChessCoach.exe
+            LICENSE
           body: |
             Скачай ChessCoach.exe, положи куда удобно и запусти. Установка не нужна, данные хранятся в папке ChessCoach твоего профиля Windows.
             Нужен Windows 10 или 11 (WebView2 уже есть в системе).
+            ChessCoach распространяется под GNU GPL v3 (файл LICENSE), исходный код: https://github.com/makquella/chesscoach. Внутри Stockfish (https://stockfishchess.org), тоже под GPL v3.

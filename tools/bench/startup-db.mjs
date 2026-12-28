@@ -11,7 +11,7 @@ const pad = n => String(n).padStart(2, '0');
 export const dayKey = d => `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
 
 // В эталоне лежит только лучший ход, а разбору нужны строки движка: даём три, как в программе.
-const evOf = r => r.ev.map(({ best, ...e }) => ({ ...e, ...(best && { lines: Array.from({ length: 3 }, (_, k) => ({ ...(e.mate != null ? { mate: e.mate } : { cp: (e.cp ?? 0) - 40 * k }), depth: 18, pv: [best] })) }) }));
+export const evOf = r => r.ev.map(({ best, ...e }) => ({ ...e, ...(best && { lines: Array.from({ length: 3 }, (_, k) => ({ ...(e.mate != null ? { mate: e.mate } : { cp: (e.cp ?? 0) - 40 * k }), depth: 18, pv: [best] })) }) }));
 
 // Пишет data.json и games/*.json в папку dir. Ников нет, поэтому программа не ходит в сеть.
 export function makeDb(dir, n = 281, theme = 'white') {
