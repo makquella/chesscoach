@@ -807,6 +807,12 @@ class MainForm : Form
                 if (Updater.IsAllowedReleasePageUrl(url))
                     try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
             }
+            else if (cmd == "openlink")
+            {
+                // Только две ссылки из окна «О программе»: исходный код ChessCoach и сайт Stockfish.
+                if (arg == "https://github.com/makquella/chesscoach" || arg == "https://stockfishchess.org")
+                    try { Process.Start(new ProcessStartInfo(arg) { UseShellExecute = true }); } catch { }
+            }
             else if (cmd == "engine") StartEngineAsync("sf", Path.Combine(bin, "stockfish-19.exe"), "", "uci ", "exit", true, false);
             else if (cmd == "uci") Write("sf", arg);
             else if (cmd == "enginew") StartPoolWorker(arg);

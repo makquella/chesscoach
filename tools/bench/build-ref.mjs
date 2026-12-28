@@ -1,5 +1,6 @@
 // Однократный расчёт эталона на глубине 24 для 20 партий из tools/bench/games.pgn → tools/bench/ref.json.
 // Запуск: node tools/bench/build-ref.mjs
+// Другие партии: --pgn файл --out файл --depth N, другой движок: CC_SF=путь (так считаются демо-партии tools/shots).
 // Поддерживает докачку: уже посчитанные партии пропускаются, файл обновляется после каждой партии.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,12 +12,13 @@ import * as C from '../../web/core.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(DIR, '..', '..');
-const SF_EXE = path.join(ROOT, 'vendor', 'stockfish.exe');
-const GAMES_PGN = path.join(DIR, 'games.pgn');
-const REF_JSON = path.join(DIR, 'ref.json');
+const opt = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
+const SF_EXE = process.env.CC_SF || path.join(ROOT, 'vendor', 'stockfish.exe');
+const GAMES_PGN = path.resolve(opt('pgn', path.join(DIR, 'games.pgn')));
+const REF_JSON = path.resolve(opt('out', path.join(DIR, 'ref.json')));
 const BOOK_JSON = path.join(ROOT, 'web', 'book.json');
 
-const DEPTH = 24;
+const DEPTH = +opt('depth', 24);
 const NO_NODE_CAP = process.argv.includes('--no-node-cap');
 const NODES_CAP = NO_NODE_CAP ? 0 : 5000000;
 const INFO_RE = /\bdepth (\d+) .*?\bmultipv (\d+) score (cp|mate) (-?\d+) (?!lowerbound|upperbound).*?\bpv (.+)$/;

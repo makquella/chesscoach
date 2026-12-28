@@ -1,0 +1,44 @@
+# Скриншоты и кадры гифок для README: собирает ChessCoach.exe и снимает его с демо-базой (tools/shots).
+# Запуск: вкладка Actions → «Скриншоты» → Run workflow. Результат — архив shots в итогах запуска
+# и в черновике релиза shots-<номер запуска> (черновик виден только владельцам репозитория).
+name: Скриншоты
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['docs/**']
+    paths: ['tools/shots/**', '.github/workflows/shots.yml']
+
+permissions:
+  contents: write # черновик релиза с архивом снимков
+
+jobs:
+  shots:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Сборка exe
+        shell: powershell
+        run: ./build.ps1 -Version dev
+      # На машинах GitHub WebView2 не берёт флаги из переменной окружения, только из политики. Машина одноразовая.
+      - name: Порт отладки WebView2
+        shell: powershell
+        run: |
+          foreach ($r in 'HKLM:','HKCU:') { $k="$r\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"; New-Item -Force $k | Out-Null; Set-ItemProperty $k 'ChessCoach.exe' '--remote-debugging-port=9334 --force-prefers-no-reduced-motion' }
+      - name: Съёмка
+        run: node tools/shots/shots.mjs --out shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots
+          retention-days: 7
+      - name: Черновик релиза с архивом
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path shots/* -DestinationPath shots.zip
+          gh release create "shots-${{ github.run_id }}" shots.zip --draft --title "Снимки для README ${{ github.run_id }}" --notes "Черновик для разработки, не релиз." --target "${{ github.sha }}"
