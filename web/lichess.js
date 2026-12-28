@@ -63,10 +63,10 @@ export async function liConnect(nick, onChange) {
   li.loading = false; remix(onChange);
 }
 // Тихо добирает партии, начатые после прошлой загрузки.
-export async function liRefresh(onChange) {
+export async function liRefresh(onChange, { loud = false } = {}) {
   if (!li.nick || li.loading) return;
   if (li.error) return liConnect(li.nick, onChange);
   const my = gen;
-  try { if (await pull(my)) remix(onChange); } catch { /* попробуем в следующий раз */ }
+  try { if (await pull(my)) remix(onChange); } catch (e) { if (loud) throw e; /* иначе попробуем в следующий раз */ }
 }
 export { get as liGet };

@@ -50,6 +50,8 @@ jobs:
         run: npm i --no-save playwright@1 && npx playwright install --with-deps webkit
       - name: Съёмка
         run: node tools/shots/phone.mjs --out shots
+      - name: Кнопка «Обновить»
+        run: node tools/shots/sync.mjs --out shots
       - uses: actions/upload-artifact@v4
         with:
           name: phone

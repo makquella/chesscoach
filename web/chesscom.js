@@ -71,12 +71,13 @@ export async function openMonth(m, onChange, { force = false, keepDay = false } 
   onChange();
 }
 // Тихо подтягивает новые партии: текущий месяц мог начаться уже после подключения.
-export async function refresh(onChange) {
+// loud: ошибку сети не глотать, а отдать тому, кто нажал «Обновить».
+export async function refresh(onChange, { loud = false } = {}) {
   if (!cc.nick || cc.loading) return;
   if (cc.error || !cc.months.length) return connect(cc.nick, onChange);
   const d = new Date(), now = `${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}`;
   const my = gen;
-  try { const a = await get(cc.nick + '/games/archives'); if (my !== gen) return; arch = a.archives.map(u => u.split('/').slice(-2).join('/')); cc.months = allMonths(); } catch { return; }
+  try { const a = await get(cc.nick + '/games/archives'); if (my !== gen) return; arch = a.archives.map(u => u.split('/').slice(-2).join('/')); cc.months = allMonths(); } catch (e) { if (loud) throw e; return; }
   if (cc.month === now || cc.month === cc.months.at(-1)) await openMonth(cc.month, onChange, { force: true, keepDay: true });
   else { delete cc.cache[now]; delete raw[now]; }
   onChange();

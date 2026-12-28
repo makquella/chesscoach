@@ -85,7 +85,8 @@ async function get(tag, id, url, ok, headers) {
   let r;
   try {
     if (!ok) throw new Error('неверный запрос');
-    const res = await fetch(url, { headers });
+    // no-cache: браузер переспрашивает сервер, иначе только что сыгранная партия может не прийти из его кэша.
+    const res = await fetch(url, { headers, cache: 'no-cache' });
     r = res.status + ' ' + (res.ok ? await res.text() : '');
   } catch (e) { r = '0 ' + (e?.message || e); }
   reply(`${tag} ${id} ${r}`);

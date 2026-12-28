@@ -6,6 +6,7 @@ import { cc, connect, openMonth, loadMonth, refresh, KIND, tcText, dayKey } from
 import * as Bulk from './bulk.js';
 import { PRESETS, planWork, fillOnly, refineTargets, runLanes } from './analysis.js';
 import { li, liConnect, liRefresh } from './lichess.js';
+import * as Sync from './sync.js';
 import { maia, LEVELS, nearest, adjustRating, skipMaia, BROWSER } from './maia.js';
 // В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
 const FOE = BROWSER ? 'Stockfish' : 'Maia';
@@ -47,7 +48,7 @@ const LOUD = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'bl
 const chip = c => `<i class="chip ${LOUD.has(c) ? '' : 'qt'}" style="--c:${C.CLS[c].c}" title="${C.CLS[c].name}">${C.CLS[c].g}</i>`;
 const cs = c => `<i class="cs ${c}"></i>`;
 const plural = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? b : c);
-const ICO = { first: 'M3 2h3v14H3zM16 2v14L7 9z', prev: 'M14 2v14L4 9z', next: 'M4 2v14l10-7z', last: 'M12 2h3v14h-3zM2 2v14l9-7z', flip: 'M5 1l4 5H6v7H4V6H1zM13 17l-4-5h3V5h2v7h3z' };
+const ICO = { sync: 'M9 2a7 7 0 1 0 7 7h-2a5 5 0 1 1-1.46-3.54L10 8h6V2l-2.05 2.05A6.97 6.97 0 0 0 9 2z', first: 'M3 2h3v14H3zM16 2v14L7 9z', prev: 'M14 2v14L4 9z', next: 'M4 2v14l10-7z', last: 'M12 2h3v14h-3zM2 2v14l9-7z', flip: 'M5 1l4 5H6v7H4V6H1zM13 17l-4-5h3V5h2v7h3z' };
 const ico = k => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${ICO[k]}"/></svg>`;
 // Иконки нижних вкладок на телефоне. На компьютере их не видно.
 const NAV_ICO = {
@@ -286,7 +287,7 @@ function trackJob(job) {
   return job.promise.finally(() => run?.jobs.delete(job));
 }
 // ---------- анализ ----------
-function enqueue(ids, front) { queue = front ? [...ids, ...queue] : [...queue, ...ids.filter(i => !queue.includes(i))]; runQueue(); }
+function enqueue(ids, front) { queue = front ? [...ids, ...queue.filter(i => !ids.includes(i))] : [...queue, ...ids.filter(i => !queue.includes(i))]; runQueue(); }
 async function runQueue() {
   if (running) return;
   let lastDone = null;
@@ -756,6 +757,8 @@ function key(k) {
   update();
 }
 addEventListener('keydown', e => {
+  // В программе для Windows F5 и Ctrl+R забирают новые партии: перезагружать окно незачем.
+  if (!BROWSER && (e.key === 'F5' || (e.ctrlKey && /^[rRкК]$/.test(e.key)))) { e.preventDefault(); if (!document.querySelector('dialog[open]')) syncNow(); return; }
   if (e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
   if (view === 'review' && cur && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'f', 'F', 'а', 'А'].includes(e.key)) { e.preventDefault(); if (byMouse) main.focus({ preventScroll: true }); key(e.key); return; }
   if (['train', 'openings', 'endings'].includes(view)) {
@@ -823,6 +826,46 @@ function autoResume() {
   // «Разобрать все» продолжается после перезапуска, даже если автоматический разбор выключен.
   const rest = db.games.filter(g => g.bulk && !g.an).map(g => g.id);
   if (rest.length) { bulk = { ids: rest }; enqueue(rest); }
+}
+
+// ---------- кнопка «Обновить» ----------
+// Забирает только что сыгранные партии и сразу ставит их в разбор первыми, без перезапуска программы.
+let syncing = false;
+const canSync = () => !!(db.ccNick || db.liNick);
+const syncBtn = (t = 'Обновить') => canSync() ? `<button class="lnk syncb${syncing ? ' spin' : ''}" data-sync ${syncing ? 'disabled' : ''} aria-label="Обновить партии" title="Забрать новые партии с ${db.ccNick ? 'chess.com' : 'Lichess'}${db.ccNick && db.liNick ? ' и Lichess' : ''}${BROWSER ? '' : ' (F5)'}">${ico('sync')}<span>${syncing ? 'Обновляю…' : t}</span></button>` : '';
+function bindSync(root = document) { root.querySelectorAll('[data-sync]').forEach(b => b.onclick = syncNow); }
+function syncMark() { document.querySelectorAll('[data-sync]').forEach(b => { b.disabled = syncing; b.classList.toggle('spin', syncing); const t = b.querySelector('span'); if (t) t.textContent = syncing ? 'Обновляю…' : b.id === 'rf' ? 'Обновить партии' : 'Обновить'; }); }
+async function syncNow() {
+  if (syncing || !canSync()) return;
+  syncing = true; syncMark();
+  const redraw = () => { if (view === 'library' && $('#cc')) { drawCC(); if (tab === 'day') drawList(); } };
+  const key = `${cc.nick || ''}|${li.nick || ''}`, seenT = () => db.seen?.key === key ? +db.seen.t || 0 : 0;
+  let msg;
+  try {
+    // Отметка «что уже видели»: самая новая партия в календаре или та, до которой дошёл автоматический разбор.
+    const last0 = cc.months.at(-1);
+    if (last0 && !cc.cache[last0]) await loadMonth(last0).catch(() => false);
+    const since = Math.max(Sync.newestT(cc.cache), seenT());
+    await Promise.all([refresh(redraw, { loud: true }), liRefresh(redraw, { loud: true })]);
+    const m = cc.months.at(-1);
+    if (m && !cc.cache[m]) await loadMonth(m);
+    const got = m ? Sync.fresh(cc.cache[m], since) : [], ids = []; let done = 0, short = 0;
+    for (const x of got) {
+      const g = tryParse(x); if (!g) continue;
+      if (g.moves.length < 10) { short++; continue; }
+      const h = ccAdd(x); if (h.an) { done++; continue; }
+      h.fresh = true; ids.push(h.id);
+    }
+    if (got.length) {
+      db.seen = { key, nick: cc.nick, t: Math.max(+got[0].t, seenT()) }; save();
+      cc.month = m; cc.day = dayKey(got[0].t); tab = 'day';
+    }
+    if (ids.length) { ids.forEach(id => autoIds.add(id)); enqueue(ids, true); }
+    msg = Sync.report({ n: ids.length, done, short, cc: !!db.ccNick }, plural);
+  } catch (e) { msg = e.message || 'Не удалось обновить партии.'; }
+  syncing = false;
+  if (view === 'library') renderLibrary(); else if (view === 'today') render(); else syncMark();
+  toast(msg);
 }
 
 // ---------- «Разобрать все» ----------
@@ -900,12 +943,12 @@ function drawCC() {
   }
   const title = db.ccNick || db.liNick, canRefresh = (db.ccNick && !form) || (!db.ccNick && db.liNick);
   el.innerHTML = `<div class="nick">${title ? `<h1 title="${esc(title)}">${esc(title)}</h1>` : ''}${form ? nickForm(false) : ''}
-  ${cc.error ? `<p style="margin-top:10px">${esc(cc.error)}</p>` : ''}${canRefresh ? `<div class="row"><button class="lnk" id="rf">Обновить партии</button>${db.ccNick && !form ? '<button class="lnk" id="en">Сменить ник</button>' : ''}</div>` : ''}${!cc.error && title && !cc.month ? `<p class="mut">${cc.loading || li.loading ? 'Загружаю партии…' : 'У этого игрока пока нет партий.'}</p>` : ''}</div>
+  ${cc.error ? `<p style="margin-top:10px">${esc(cc.error)}</p>` : ''}${canRefresh ? `<div class="row"><button class="lnk syncb${syncing ? ' spin' : ''}" id="rf" data-sync ${syncing ? 'disabled' : ''}>${ico('sync')}<span>${syncing ? 'Обновляю…' : 'Обновить партии'}</span></button>${db.ccNick && !form ? '<button class="lnk" id="en">Сменить ник</button>' : ''}</div>` : ''}${!cc.error && title && !cc.month ? `<p class="mut">${cc.loading || li.loading ? 'Загружаю партии…' : 'У этого игрока пока нет партий.'}</p>` : ''}</div>
   ${cal}<div class="foot"><button class="btn" id="imp">Вставить PGN</button><button class="btn" id="free">Пустая доска</button></div>`;
   if ($('#ccf')) bindNick();
+  bindSync(el);
   if (typed != null && $('#ccn')) { $('#ccn').value = typed; $('#ccn').focus(); }
   const on = (s, f) => { const b = $(s); if (b) b.onclick = f; };
-  on('#rf', () => Promise.all([refresh(ccChanged), liRefresh(ccChanged)]).then(() => toast('Список партий обновлён')));
   on('#en', () => { editNick = true; drawCC(); $('#ccn').focus(); $('#ccn').select(); });
   on('#pm', () => { tab = 'day'; openMonth(cc.months[mi - 1], ccChanged); }); on('#nm', () => { tab = 'day'; openMonth(cc.months[mi + 1], ccChanged); });
   on('#imp', importDlg); on('#free', () => openBoard());
@@ -940,7 +983,7 @@ function drawList(top) {
   const el = $('#list'); if (!el) return;
   const fq = document.activeElement?.id === 'lq' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const pos = top ? 0 : $('.rows')?.scrollTop || 0, idle = g => g && !g.an && !queue.includes(g.id) && running?.id !== g.id;
-  const tabs = db.ccNick || db.liNick ? `<div class="tabs"><button data-t="day" class="${tab === 'day' ? 'on' : ''}">По дням</button><button data-t="all" class="${tab === 'all' ? 'on' : ''}">Мои разборы, ${db.games.length}</button></div>` : '';
+  const tabs = db.ccNick || db.liNick ? `<div class="lt"><div class="tabs"><button data-t="day" class="${tab === 'day' ? 'on' : ''}">По дням</button><button data-t="all" class="${tab === 'all' ? 'on' : ''}">Мои разборы, ${db.games.length}</button></div>${syncBtn()}</div>` : '';
   const bp = bulkProgress();
   const halt = (bp ? `<span class="mut num">Разбор всех: ${bp.done} из ${bp.total}</span>` : '') + (queue.length || running ? '<button class="btn" id="halt">Остановить</button>' : '');
   const aall = !bp && (db.ccNick || db.liNick || db.games.some(g => !g.an)) ? '<button class="btn" id="aall">Разобрать все</button>' : '';
@@ -948,7 +991,7 @@ function drawList(top) {
   if (tab === 'day') {
     list = cc.cache[cc.month]?.[cc.day] || [];
     const todo = list.filter(x => idle(tryParse(x)));
-    if (!cc.day) { el.innerHTML = `<div class="lh">${tabs}<h1>${cc.loading ? 'Загружаю' : 'Партий нет'}</h1></div><p class="none">${cc.loading ? 'Забираю список партий с chess.com.' : esc(cc.error || 'В этом месяце партий нет. Выбери другой или вставь PGN.')}</p>`; bindTabs(); return; }
+    if (!cc.day) { el.innerHTML = `<div class="lh">${tabs}<h1>${cc.loading ? 'Загружаю' : 'Партий нет'}</h1></div><p class="none">${cc.loading ? 'Забираю список партий с chess.com.' : esc(cc.error || 'В этом месяце партий нет. Выбери другой или вставь PGN.')}</p>`; bindTabs(); bindSync(el); return; }
     const q = { 1: 0, d: 0, 0: 0 }; for (const x of list) q[RES[x.res]]++;
     const d = new Date(cc.day.replace(/\./g, '-') + 'T12:00');
     head = `<h1>${d.toLocaleString('ru', { day: 'numeric', month: 'long' })}</h1><div class="row"><span>${d.toLocaleString('ru', { weekday: 'long' })}, ${plural(list.length, 'партия', 'партии', 'партий')}: <b>${plural(q[1], 'победа', 'победы', 'побед')}</b>, ${plural(q.d, 'ничья', 'ничьи', 'ничьих')}, ${plural(q[0], 'поражение', 'поражения', 'поражений')}</span><span class="sp"></span>${halt}${aall}${todo.length ? `<button class="btn pri" id="ad">Разобрать весь день</button>` : ''}</div>`;
@@ -969,7 +1012,7 @@ function drawList(top) {
     act = () => { enqueue(todo.map(g => g.id)); drawList(); };
   }
   el.innerHTML = `<div class="lh">${tabs}${head}</div><div class="rows ${tab}">${rows}</div>`;
-  $('.rows').scrollTop = pos; bindTabs();
+  $('.rows').scrollTop = pos; bindTabs(); bindSync(el);
   if ($('#lq')) {
     if (fq) { $('#lq').focus(); $('#lq').setSelectionRange(fq[0], fq[1]); }
     $('#lq').oninput = e => { listFlt.q = e.target.value; drawList(true); };
@@ -1453,7 +1496,7 @@ function moreSheet() {
 }
 Progress.init({ main, db: () => db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY });
 Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => { Today.mark(k); if (k === 'e') Proof.log(db, ['endgame']); }, jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
-Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, save, running: () => running, autoIds, FOE });
+Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, save, running: () => running, autoIds, syncBtn, bindSync, canSync, FOE });
 Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, badReplies: () => new Set(R.holes().map(h => h.last).filter(Boolean)), FOE });
 Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark: k => Today.mark(k), go, openBoard, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, sound, ico, cs });
 Calc.init({ main, db: () => db, view: () => view, rating: () => tac().r, go, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, ico, cs, esc, rich, engine });
