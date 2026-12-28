@@ -28,7 +28,10 @@ export function makeDemoDb(dir, theme = 'white') {
     fs.writeFileSync(path.join(dir, 'games', g.id + '.json'), JSON.stringify(an));
     games.push(g); pairs.push({ g, an });
   });
-  const db = { games, nicks: [HERO], ccNick: '', liNick: '', theme, auto: false, srs: {}, days: {}, plan: null, sound: false };
+  // Тренировки почти каждый день последних двух недель: на экране «Сегодня» видна серия.
+  const days = {};
+  for (let i = 1; i <= 14; i++) if (![10, 13].includes(i)) days[dayKey(new Date(now - i * 864e5))] = { t: 2 + i % 3, m: 1 };
+  const db = { games, nicks: [HERO], ccNick: '', liNick: '', theme, auto: false, srs: {}, days, plan: null, sound: false };
   fs.writeFileSync(path.join(dir, 'data.json'), JSON.stringify(db));
   fs.writeFileSync(path.join(dir, 'theme.txt'), theme);
   return pairs;

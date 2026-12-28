@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeDemoDb } from './demo-db.mjs';
+import * as C from '../../web/core.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const opt = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
@@ -59,6 +60,8 @@ async function close(p) {
 }
 async function shot(p, name) {
   await sleep(900);
+  // Всплывающие подсказки (например, что Maia считает на процессоре) на снимке не нужны.
+  await p.run(`document.getElementById('toast')?.classList.remove('on'); document.getElementById('toast').style.display = 'none'; 1`);
   const m = await p.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(m.result.data, 'base64'));
   console.log('снято', name);
@@ -66,15 +69,17 @@ async function shot(p, name) {
 const nav = (p, v) => p.run(`document.querySelector('#nav [data-v=${v}]').click(); 1`);
 const key = (p, k) => p.run(`dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true })); 1`);
 
-// Партия для экрана разбора: у героя есть бриллиант или сильный ход, а у кого-то зевок.
+// Партия для экрана разбора: бриллиант героя в середине партии, на доске побольше фигур, герой за белых.
 function pick(pairs) {
   let best = null;
   for (const { g, an } of pairs) {
-    const mine = i => (i % 2 === 0) === (g.hero === 'w');
-    const good = an.notes.findIndex((n, i) => mine(i) && (n.cls === 'brilliant' || n.cls === 'great'));
-    const bad = an.notes.findIndex(n => n.cls === 'blunder');
-    const sc = (good >= 0 ? 10 : 0) + (bad >= 0 ? 3 : 0) + an.notes.filter(n => n.text).length / 10 - Math.abs(g.moves.length - 60) / 40;
-    if (!best || sc > best.sc) best = { g, an, sc, at: good >= 0 ? good : Math.max(0, bad) };
+    const mv = C.replay(g);
+    an.notes.forEach((n, i) => {
+      if (n.cls !== 'brilliant' || (i % 2 === 0) !== (g.hero === 'w')) return;
+      const pieces = mv[i].after.split(' ')[0].replace(/[^a-zA-Z]/g, '').length;
+      const sc = pieces + (g.hero === 'w' ? 5 : 0);
+      if (!best || sc > best.sc) best = { g, an, sc, at: i };
+    });
   }
   return best;
 }
