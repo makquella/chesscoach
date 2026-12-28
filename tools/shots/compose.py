@@ -102,7 +102,7 @@ drop(hero, ph, (W - ph.width - 90, H - ph.height - 70), blur=40, alpha=200)
 save(hero, 'hero', 2400)
 
 # Экраны программы: окно на том же фоне.
-for name in ['today', 'review', 'library', 'openings', 'endings', 'progress', 'train', 'play', 'dark-review', 'dark-progress']:
+for name in ['today', 'review', 'library', 'openings', 'endings', 'progress', 'train', 'play']:
     try:
         img = load(name)
     except FileNotFoundError:
