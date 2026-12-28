@@ -21,7 +21,12 @@ jobs:
           node-version: 22
       - name: Сборка exe
         shell: powershell
-        run: ./build.ps1
+        run: ./build.ps1 -Version dev
+      # На машинах GitHub WebView2 не берёт флаги из переменной окружения, только из политики. Машина одноразовая.
+      - name: Порт отладки WebView2
+        shell: powershell
+        run: |
+          foreach ($r in 'HKLM:','HKCU:') { $k="$r\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"; New-Item -Force $k | Out-Null; Set-ItemProperty $k 'ChessCoach.exe' '--remote-debugging-port=9334 --force-prefers-no-reduced-motion' }
       - name: Съёмка
         run: node tools/shots/shots.mjs --out shots
       - uses: actions/upload-artifact@v4
