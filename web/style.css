@@ -602,3 +602,8 @@ nav button>i{position:absolute;top:6px;left:calc(50% + 7px)}
 main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
 dialog{padding-bottom:calc(18px + env(safe-area-inset-bottom))}
 }
+@media(max-width:700px){
+.pg{grid-template-columns:minmax(0,1fr)}.pg .hd{flex-wrap:wrap;gap:10px 20px}.pg .hd .btn{white-space:normal}
+/* «Ещё» — лист снизу экрана, как в iOS */
+dialog:has(.more){margin:auto 0 0;width:100vw;max-width:100vw;border-left:0;border-right:0;border-bottom:0}
+}

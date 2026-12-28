@@ -68,19 +68,33 @@ function analyse(ev) {
   const tasks = ev.filter(e => e.ph === 'X' && (e.name === 'RunTask' || e.name === 'ThreadControllerImpl::RunTask') && onMain(e) && e.dur > 30000 && e.ts >= shown - 200000 && e.ts <= gone);
   const inside = t => ev.filter(e => e.ph === 'X' && onMain(e) && e.ts >= t.ts && e.ts + (e.dur || 0) <= t.ts + t.dur && e !== t);
   const what = t => {
+    // Самые долгие вложенные события, без самой задачи; у вызова функции — её имя и файл.
     const by = new Map();
     for (const e of inside(t)) {
-      if (!['FunctionCall', 'EvaluateScript', 'v8.compile', 'v8.compileModule', 'ParseHTML', 'Layout', 'UpdateLayoutTree', 'Paint', 'PrePaint', 'Layerize', 'TimerFire', 'FireAnimationFrame', 'EventDispatch', 'GCEvent', 'MajorGC', 'MinorGC', 'v8.parseOnBackground', 'ParseAuthorStyleSheet', 'Decode Image', 'HitTest', 'IntersectionObserverController::computeIntersections'].includes(e.name)) continue;
-      const d = e.args?.data || {}, where = d.functionName ? `${d.functionName} ${(d.url || '').split('/').pop()}:${d.lineNumber ?? ''}` : (d.url || '').split('/').pop();
-      const k = e.name + (where ? ' ' + where : '');
-      by.set(k, (by.get(k) || 0) + e.dur);
+      if (e.name === 'RunTask' || e.name === 'ThreadControllerImpl::RunTask') continue;
+      const d = e.args?.data || e.args?.beginData || {}, where = d.functionName || d.url ? ` ${d.functionName || ''} ${(d.url || '').split('/').pop()}:${d.lineNumber ?? ''}` : d.type ? ' ' + d.type : '';
+      const k = e.name + where;
+      by.set(k, Math.max(by.get(k) || 0, e.dur));
     }
-    return [...by].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, d]) => `${k} ${Math.round(d / 1000)} мс`);
+    return [...by].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, d]) => `${k} ${Math.round(d / 1000)} мс`);
   };
+  // Что делали все потоки во время паузы между кадрами.
+  const names = new Map(ev.filter(e => e.name === 'thread_name').map(e => [e.pid + ':' + e.tid, e.args?.name]));
+  const during = (a, b) => {
+    const by = new Map();
+    for (const e of ev) {
+      if (e.ph !== 'X' || !(e.dur > 8000) || e.ts + e.dur < a || e.ts > b) continue;
+      const k = `${names.get(e.pid + ':' + e.tid) || e.tid} · ${e.name}`;
+      by.set(k, Math.max(by.get(k) || 0, Math.min(e.ts + e.dur, b) - Math.max(e.ts, a)));
+    }
+    return [...by].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, d]) => `${k} ${Math.round(d / 1000)} мс`);
+  };
+  for (const g of gaps) g.busy = during(shown + g.at * 1000, shown + (g.at + g.ms) * 1000);
+  const marks = ev.filter(e => (e.cat || '').includes('user_timing') && e.ts >= shown - 1e6 && e.ts <= gone).map(e => `${e.name} ${ms(e.ts)}`);
   return {
     frames: kind, drawn: draws.length, splashMs: ms(gone), leaveAt: leave && ms(leave),
-    gaps, worstGap: Math.max(0, ...gaps.map(g => g.ms)),
-    long: tasks.sort((a, b) => b.dur - a.dur).slice(0, 8).map(t => ({ at: ms(t.ts), ms: Math.round(t.dur / 1000), what: what(t) })),
+    marks: [...new Set(marks)], gaps, worstGap: Math.max(0, ...gaps.map(g => g.ms)),
+    long: tasks.filter((t, i) => tasks.findIndex(x => x.ts === t.ts) === i).sort((a, b) => b.dur - a.dur).slice(0, 8).map(t => ({ at: ms(t.ts), ms: Math.round(t.dur / 1000), what: what(t) })),
   };
 }
 
@@ -93,7 +107,8 @@ for (let r = 0; r < RUNS; r++) {
   all.push(res);
   console.log(`\n=== запуск ${r + 1}: кадров ${res.drawn} (${res.frames}), заставка ${res.splashMs} мс, начала уходить на ${res.leaveAt} мс, худшая пауза между кадрами ${res.worstGap} мс`);
   if (res.error) console.log(res);
-  for (const g of res.gaps || []) console.log(`  пауза ${g.ms} мс после ${g.at} мс`);
+  console.log('  отметки: ' + (res.marks || []).join(', '));
+  for (const g of res.gaps || []) console.log(`  пауза ${g.ms} мс после ${g.at} мс, в это время:\n    ${g.busy.join('\n    ')}`);
   for (const t of res.long || []) console.log(`  долгая задача ${t.ms} мс на ${t.at} мс:\n    ${t.what.join('\n    ')}`);
 }
 const j = opt('json'); if (j) fs.writeFileSync(j, JSON.stringify(all, null, 1));
