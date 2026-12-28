@@ -17,10 +17,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const W = 1440, H = 900;
 
 async function attach(proc) {
+  let last = '';
   for (const end = Date.now() + 90000; Date.now() < end;) {
     if (proc.exitCode != null) throw new Error('ChessCoach.exe закрылся сразу, код ' + proc.exitCode);
     try {
       const t = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find(t => t.type === 'page' && t.url.startsWith('https://chesscoach.invalid/'));
+      last = 'страницы: ' + JSON.stringify((await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).map(t => t.type + ' ' + t.url));
       if (t) {
         const ws = new WebSocket(t.webSocketDebuggerUrl), wait = new Map(), on = {}; let id = 0;
         await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = bad; });
@@ -29,10 +31,10 @@ async function attach(proc) {
         const run = async expression => { const m = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (m.result?.exceptionDetails) throw new Error(expression.slice(0, 80) + ': ' + (m.result.exceptionDetails.exception?.description || m.result.exceptionDetails.text)); return m.result?.result?.value; };
         return { send, run, on, close: () => ws.close() };
       }
-    } catch { /* порт ещё не открыт */ }
+    } catch (e) { last = e.message; /* порт ещё не открыт */ }
     await sleep(50);
   }
-  throw new Error('не дождался окна');
+  throw new Error('не дождался окна: ' + last);
 }
 
 async function open(theme) {
