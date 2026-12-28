@@ -608,3 +608,12 @@ dialog{padding-bottom:calc(18px + env(safe-area-inset-bottom))}
 dialog:has(.more){margin:auto 0 0;width:100vw;max-width:100vw;border-left:0;border-right:0;border-bottom:0}
 }
 @media(max-width:700px){.ctl button{flex:1 1 0;min-width:0;padding:0 2px;font-size:12.5px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden}.ctl button:has(svg){flex:0 0 34px}}
+/* Кнопка «Обновить»: забрать только что сыгранные партии без перезапуска. */
+.lt{display:flex;align-items:center;gap:16px}.lt .tabs{flex:1;min-width:0}
+.syncb{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.syncb svg{width:14px;height:14px;fill:currentColor;flex:none}.syncb:disabled{opacity:.6;cursor:default;text-decoration:none}.syncb.spin svg{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.syncb.spin svg{animation:none}}
+.frh{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:0 28px;margin-bottom:8px}.frs .frh h2{padding:0;margin:0}
+.frs .frh .syncb{display:inline-flex;width:auto;padding:4px 0;border-top:0}.frs .frh .syncb:hover{background:none}
+@media(max-width:1000px){.frh{padding:0 20px}}
+@media(max-width:700px){.frh{padding:0 16px}.lt{gap:12px}.lt .syncb span{display:none}.lt .syncb svg{width:18px;height:18px}.lt .syncb{padding:6px}}

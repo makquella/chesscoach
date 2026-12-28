@@ -848,6 +848,7 @@ class MainForm : Form
     {
         var c = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate });
         c.DefaultRequestHeaders.UserAgent.ParseAdd("ChessCoach/1.0");
+        c.DefaultRequestHeaders.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
         c.Timeout = TimeSpan.FromSeconds(40);
         return c;
     }
