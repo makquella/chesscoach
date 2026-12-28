@@ -833,7 +833,7 @@ function bulkProgress() {
 }
 function bulkStop() { if (collecting) collecting.stop = true; if (bulk) for (const id of bulk.ids) { const g = byId(id); if (g && !g.an) g.bulk = false; } bulk = null; }
 function bulkDlg() {
-  const d = dialog(`<h2>Разобрать все партии</h2><p>Разберу партии, которые ещё не разобраны, начиная с новых. Разбор идёт в фоне: программой можно пользоваться, а остановить его можно кнопкой «Остановить» в списке партий.</p>
+  const d = dialog(`<h2>Разобрать все партии</h2><p>Возьму последние партии и разберу те из них, что ещё не разобраны. Уже разобранные пропущу. Разбор идёт в фоне: программой можно пользоваться, а остановить его можно кнопкой «Остановить» в списке партий.</p>
   <div class="opt" style="margin:14px 0">${Bulk.CHOICES.map(([n, t], i) => `<button data-bn="${i}">${t}</button>`).join('')}</div>
   <p class="mut" id="bst">${db.ccNick || db.liNick ? 'Партии подтянутся с chess.com и Lichess за все месяцы, до которых дойдёт счёт.' : 'Возьму сохранённые партии.'}</p><div class="row"><button class="btn" id="bcl">Отмена</button></div>`);
   $('#bcl').onclick = () => { if (collecting) collecting.stop = true; d.close(); };
@@ -845,23 +845,26 @@ async function bulkStart(limit, d) {
   d.querySelectorAll('[data-bn]').forEach(b => { b.disabled = true; });
   const busy = id => queue.includes(id) || running?.id === id;
   let got = [];
+  const tally = { n: 0, done: 0, queued: 0 };
   try {
     if (cc.months.length) got = await Bulk.collect({
-      months: cc.months, load: m => loadMonth(m), itemsOf: m => Bulk.flatMonth(cc.cache[m]), parse: tryParse, busy, limit,
-      stopped: () => run.stop, onMonth: (m, n) => { if (st) st.textContent = `Смотрю ${m.replace('/', '.')}: найдено ${plural(n, 'партия', 'партии', 'партий')}`; },
+      months: cc.months, load: m => loadMonth(m), itemsOf: m => Bulk.flatMonth(cc.cache[m]), parse: tryParse, busy, limit, tally,
+      stopped: () => run.stop, onMonth: (m, n) => { if (st) st.textContent = `Смотрю ${m.replace('/', '.')}: просмотрено ${plural(n, 'партия', 'партии', 'партий')}`; },
     });
   } catch (e) { toast('Не удалось загрузить партии: ' + e.message); }
   collecting = null;
   if (run.stop) return;
   // Сохранённые партии не из календаря (вставленный PGN, партии с Maia) — после, тоже новыми первыми.
   const seen = new Set(got.map(x => x.g.id)), saved = [...db.games].sort((a, b) => (b.ts || b.added || 0) - (a.ts || a.added || 0));
-  got.push(...Bulk.pick(saved, { parse: g => g, busy, limit: limit - got.length, seen }));
-  if (!got.length) { if (st) st.textContent = 'Всё уже разобрано.'; d.querySelectorAll('[data-bn]').forEach(b => { b.disabled = false; }); return; }
+  got.push(...Bulk.pick(saved, { parse: g => g, busy, limit, seen, tally }));
+  // Сколько из выбранных последних партий уже готово: это видно сразу, а не после нового разбора.
+  const ready = [tally.done && `${plural(tally.done, 'партия', 'партии', 'партий')} уже ${tally.done === 1 ? 'разобрана' : 'разобраны'}`, tally.queued && `${tally.queued} уже в очереди`].filter(Boolean).join(', ');
+  if (!got.length) { if (st) st.textContent = tally.n ? `Все ${plural(tally.n, 'последняя партия', 'последние партии', 'последних партий')} уже ${tally.queued ? 'разобраны или в очереди' : 'разобраны'}.` : 'Партий для разбора нет.'; d.querySelectorAll('[data-bn]').forEach(b => { b.disabled = false; }); return; }
   const ids = got.map(({ x, g }) => { const a = byId(g.id) || ccAdd(x); a.bulk = true; return a.id; });
   save();
   bulk = { ids: [...new Set([...(bulk?.ids || []), ...ids])] };
   enqueue(ids); d.close();
-  toast(`В очереди ${plural(ids.length, 'партия', 'партии', 'партий')}. Разбор идёт в фоне.`);
+  toast(`${ready ? `Из последних ${tally.n}: ${ready}. ` : ''}В очереди ${plural(ids.length, 'партия', 'партии', 'партий')}, разбор идёт в фоне.`);
   if (view === 'library') drawList();
 }
 const ccGame = new Map(); // чтобы не разбирать PGN одного дня повторно

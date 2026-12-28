@@ -51,40 +51,78 @@ def window(img, width):
     return rounded(img, max(8, width // 90))
 
 
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
+
+
+def golos(size, weight=600):
+    """Шрифт программы (Golos Text) для часов в строке состояния."""
+    f = ImageFont.truetype(os.path.join(ROOT, 'web', 'fonts', 'golos-text-latin-wght-normal.woff2'), size)
+    try:
+        f.set_variation_by_axes([weight])
+    except (OSError, AttributeError):
+        pass
+    return f
+
+
 def status_bar(img):
-    """Часы и батарея поверх отступа под вырез: снимки phone.mjs оставляют сверху 59 px, как на iPhone 15."""
+    """Строка состояния iPhone поверх отступа под вырез: снимки phone.mjs оставляют сверху 59 pt, как у iPhone 15.
+    Размеры в точках iPhone, k — сколько пикселей в точке."""
     out = img.copy()
-    top = round(img.height * 59 / 852)
+    k = img.width / 393
     ink = (13, 13, 14, 255) if sum(img.getpixel((5, 5))[:3]) > 380 else (250, 250, 250, 255)
     d = ImageDraw.Draw(out)
-    try:
-        f = ImageFont.truetype('DejaVuSans-Bold.ttf', round(top * .3))
-    except OSError:
-        f = ImageFont.load_default()
-    d.text((round(img.width * .14), round(top * .55)), '9:41', font=f, fill=ink, anchor='mm')
-    x, y, bh = img.width - round(img.width * .08), round(top * .55), round(top * .2)
-    d.rounded_rectangle((x - round(bh * 2.2), y - bh // 2, x, y + bh // 2), 6, outline=ink, width=4)
-    d.rectangle((x - round(bh * 2.2) + 8, y - bh // 2 + 8, x - 8, y + bh // 2 - 8), fill=ink)
+    cy = round(29.5 * k)  # середина «островка» по высоте
+    d.text((round(76 * k), cy), '9:41', font=golos(round(17 * k)), fill=ink, anchor='mm')
+    # Связь: четыре столбика.
+    x = round(290 * k)
+    for i, h in enumerate((4, 6.5, 9, 11.5)):
+        x0 = x + round(i * 4.6 * k)
+        d.rounded_rectangle((x0, cy + round(5.5 * k) - round(h * k), x0 + round(3 * k), cy + round(5.5 * k)), round(.8 * k), fill=ink)
+    # Wi-Fi: три дуги и точка.
+    wx, wy = round(322 * k), cy + round(5 * k)
+    for r in (12.5, 8.5, 4.5):
+        rr = round(r * k)
+        d.arc((wx - rr, wy - rr, wx + rr, wy + rr), 225, 315, fill=ink, width=round(2.2 * k))
+    d.ellipse((wx - round(1.6 * k), wy - round(2.6 * k), wx + round(1.6 * k), wy + round(.6 * k)), fill=ink)
+    # Батарея с выступом.
+    bx = round(343 * k)
+    d.rounded_rectangle((bx, cy - round(6 * k), bx + round(25 * k), cy + round(6 * k)), round(3.5 * k), outline=ink[:3] + (110,), width=max(2, round(1 * k)))
+    d.rounded_rectangle((bx + round(2 * k), cy - round(4 * k), bx + round(23 * k), cy + round(4 * k)), round(2 * k), fill=ink)
+    d.rounded_rectangle((bx + round(26.3 * k), cy - round(2 * k), bx + round(27.8 * k), cy + round(2 * k)), round(1 * k), fill=ink[:3] + (110,))
+    # Полоска «Домой».
+    hw, hy = round(134 * k), img.height - round(8 * k)
+    hc = (13, 13, 14, 255) if sum(img.getpixel((img.width // 2, img.height - 3))[:3]) > 380 else (250, 250, 250, 255)
+    d.rounded_rectangle(((img.width - hw) // 2, hy - round(5 * k), (img.width + hw) // 2, hy), round(2.5 * k), fill=hc)
     return out
 
 
 def phone(img, width):
-    """Корпус телефона вокруг снимка 390×844."""
-    img = status_bar(img)
-    bez = round(width * .045)
-    inner_w = width - 2 * bez
-    scr = img.resize((inner_w, round(img.height * inner_w / img.width)), Image.LANCZOS)
-    h = scr.height + 2 * bez
-    body = Image.new('RGBA', (width, h), (0, 0, 0, 0))
+    """iPhone 15 Pro вокруг снимка 393×852 pt: титановая рамка, чёрная окантовка, «островок» и боковые кнопки.
+    Пропорции корпуса 70,6 × 146,6 мм; кнопки выступают за корпус, поэтому холст чуть шире."""
+    scr_w = round(width * .905)
+    k = scr_w / 393
+    scr = status_bar(img).resize((scr_w, round(852 * k)), Image.LANCZOS)
+    rim, bez = max(3, round(width * .012)), round((width - scr_w) / 2) - max(3, round(width * .012))
+    h = scr.height + 2 * (rim + bez)
+    bw = max(3, round(width * .008))  # насколько кнопки выступают
+    body = Image.new('RGBA', (width + 2 * bw, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(body)
-    d.rounded_rectangle((0, 0, width - 1, h - 1), round(width * .16), fill=(10, 10, 11, 255), outline=(70, 70, 76, 255), width=3)
-    body.alpha_composite(rounded(scr, round(width * .12)), (bez, bez))
-    # Полоска «Домой» внизу экрана.
-    hw, hy = round(width * .34), h - bez - round(width * .035)
-    hc = (13, 13, 14, 255) if sum(scr.getpixel((scr.width // 2, scr.height - 4))[:3]) > 380 else (250, 250, 250, 255)
-    d.rounded_rectangle(((width - hw) // 2, hy - 5, (width + hw) // 2, hy + 5), 5, fill=hc)
-    iw, ih = round(width * .3), round(width * .085)
-    d.rounded_rectangle(((width - iw) // 2, bez + round(width * .03), (width + iw) // 2, bez + round(width * .03) + ih), ih // 2, fill=(0, 0, 0, 255))
+    r_scr = round(55 * k)
+    r_body = r_scr + rim + bez
+    ti, ti_dark = (128, 128, 133, 255), (72, 72, 77, 255)
+    # Кнопки: слева действие и громкость, справа питание.
+    for y0, y1 in ((.17, .205), (.255, .315), (.335, .395)):
+        d.rounded_rectangle((0, round(h * y0), bw + 4, round(h * y1)), bw, fill=ti_dark)
+    d.rounded_rectangle((width + bw - 4, round(h * .27), width + 2 * bw, round(h * .37)), bw, fill=ti_dark)
+    # Корпус: титан с бликом по краю, внутри чёрная окантовка и экран.
+    d.rounded_rectangle((bw, 0, bw + width - 1, h - 1), r_body, fill=ti)
+    d.rounded_rectangle((bw + 1, 1, bw + width - 2, h - 2), r_body - 1, outline=(190, 190, 196, 255), width=1)
+    d.rounded_rectangle((bw + rim, rim, bw + width - 1 - rim, h - 1 - rim), r_body - rim, fill=(8, 8, 9, 255))
+    body.alpha_composite(rounded(scr, r_scr), (bw + rim + bez, rim + bez))
+    # «Островок»: 126 × 37 pt, 11 pt от верха экрана.
+    iw, ih, top = round(126 * k), round(37 * k), rim + bez + round(11 * k)
+    cx = bw + width // 2
+    d.rounded_rectangle((cx - iw // 2, top, cx + iw // 2, top + ih), ih // 2, fill=(0, 0, 0, 255))
     return body
 
 
@@ -129,12 +167,14 @@ c = backdrop(win.width + 2 * pad, win.height + 2 * pad)
 drop(c, win, (pad, pad - 10), blur=30, alpha=160, dy=18)
 save(c, 'themes', 1600)
 
-# Телефоны: разбор, «Сегодня» и меню «Ещё».
-p1, p2, p3 = phone(load('phone-review'), 500), phone(load('phone-today'), 500), phone(load('phone-more'), 500)
-c = backdrop(3 * 500 + 2 * 70 + 2 * 90, p1.height + 160)
-for i, ph in enumerate([p2, p1, p3]):
-    drop(c, ph, (90 + i * (ph.width + 70), 80), blur=36, alpha=200)
-save(c, 'phone', 1600)
+# Телефоны: «Сегодня», разбор в центре и чуть крупнее, «Прогресс».
+mid, side = phone(load('phone-review'), 560), [phone(load(n), 500) for n in ('phone-today', 'phone-progress')]
+W2 = 1900
+c = backdrop(W2, mid.height + 200)
+drop(c, side[0], (150, 150), blur=40, alpha=190)
+drop(c, side[1], (W2 - 150 - side[1].width, 150), blur=40, alpha=190)
+drop(c, mid, ((W2 - mid.width) // 2, 80), blur=50, alpha=220, dy=30)
+save(c, 'phone', 1800)
 
 
 # Гифки из кадров с временем в имени.
