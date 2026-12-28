@@ -1,5 +1,6 @@
 # Скриншоты и кадры гифок для README: собирает ChessCoach.exe и снимает его с демо-базой (tools/shots).
-# Запуск: вкладка Actions → «Скриншоты» → Run workflow. Результат — архив shots в итогах запуска.
+# Запуск: вкладка Actions → «Скриншоты» → Run workflow. Результат — архив shots в итогах запуска
+# и в черновике релиза shots-<номер запуска> (черновик виден только владельцам репозитория).
 name: Скриншоты
 
 on:
@@ -9,7 +10,7 @@ on:
     paths: ['tools/shots/**', '.github/workflows/shots.yml']
 
 permissions:
-  contents: read
+  contents: write # черновик релиза с архивом снимков
 
 jobs:
   shots:
@@ -34,3 +35,10 @@ jobs:
           name: shots
           path: shots
           retention-days: 7
+      - name: Черновик релиза с архивом
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path shots/* -DestinationPath shots.zip
+          gh release create "shots-${{ github.run_id }}" shots.zip --draft --title "Снимки для README ${{ github.run_id }}" --notes "Черновик для разработки, не релиз." --target "${{ github.sha }}"
