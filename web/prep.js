@@ -4,6 +4,7 @@ import { Chess } from './lib/chess.js';
 import * as C from './core.js';
 import { ccGet } from './chesscom.js';
 import { liGet, toItem } from './lichess.js';
+import { $t } from './i18n.js';
 
 export const DEPTH = 14;       // полуходов дебюта, которые учитываем
 export const MIN_HOLE = 3;     // партий в линии, чтобы говорить о слабом месте
@@ -133,7 +134,7 @@ export function compact(book, side) {
 
 // Загрузка партий соперника. chess.com: последние месяцы архива, Lichess: последние партии.
 export async function fetchGames(src, nick, max = 150) {
-  if (!/^[A-Za-z0-9_-]{2,30}$/.test(nick)) throw new Error('Ник может содержать только латиницу, цифры, _ и -.');
+  if (!/^[A-Za-z0-9_-]{2,30}$/.test(nick)) throw new Error($t('Ник может содержать только латиницу, цифры, _ и -.'));
   if (src === 'li') return fromLichess(await liGet(`${nick}?max=${max}&pgnInJson=true&clocks=false&evals=false&opening=false`), nick);
   const a = await ccGet(nick + '/games/archives'), months = (a.archives || []).map(u => u.split('/').slice(-2).join('/')).slice(-3).reverse();
   let out = [];

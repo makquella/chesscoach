@@ -7,11 +7,12 @@ import * as Prep from './prep.js';
 import { dayKey } from './chesscom.js';
 import * as Risk from './risk.js';
 import * as Tm from './time.js';
+import { $t } from './i18n.js';
 
 const setup = { level: 0, side: 'w', tc: '', mode: 'normal' };
-const MODES = [['normal', 'Обычная'], ['coach', 'С тренером'], ['provoke', 'Провокатор']];
+const MODES = [['normal', $t('Обычная')], ['coach', $t('С тренером')], ['provoke', $t('Провокатор')]];
 const RANK = { 1100: 'p', 1200: 'p', 1300: 'n', 1400: 'n', 1500: 'b', 1600: 'b', 1700: 'r', 1800: 'r', 1900: 'q' };
-const CLOCKS = [['', 'Без часов'], ['180+2', '3+2'], ['300', '5 минут'], ['600', '10 минут'], ['900+10', '15+10']];
+const CLOCKS = [['', $t('Без часов')], ['180+2', '3+2'], ['300', $t('5 минут')], ['600', $t('10 минут')], ['900+10', '15+10']];
 
 let D = null;
 let thinking = null;
@@ -99,20 +100,20 @@ export function sparring(fen, side, opts = {}) {
 
 export function playResult(ch) {
   const P = D.db().play, FOE = D.FOE;
-  if (P.resigned) return { r: P.side === 'w' ? '0-1' : '1-0', big: 'Поражение', why: 'Ты сдался' };
+  if (P.resigned) return { r: P.side === 'w' ? '0-1' : '1-0', big: $t('Поражение'), why: $t('Ты сдался') };
   if (P.flag) {
-    const whose = P.flag === P.side ? 'Твоё время вышло' : `У ${FOE} вышло время`;
-    if (ch.board().flat().filter(p => p && p.color !== P.flag).length === 1) return { r: '1/2-1/2', big: 'Ничья', why: whose + ', но матовать нечем' };
-    return { r: P.flag === 'w' ? '0-1' : '1-0', big: P.flag === P.side ? 'Поражение' : 'Победа', why: whose };
+    const whose = P.flag === P.side ? $t('Твоё время вышло') : $t`У ${FOE} вышло время`;
+    if (ch.board().flat().filter(p => p && p.color !== P.flag).length === 1) return { r: '1/2-1/2', big: $t('Ничья'), why: whose + $t(', но матовать нечем') };
+    return { r: P.flag === 'w' ? '0-1' : '1-0', big: P.flag === P.side ? $t('Поражение') : $t('Победа'), why: whose };
   }
-  if (ch.isCheckmate()) { const win = ch.turn() !== P.side; return { r: ch.turn() === 'w' ? '0-1' : '1-0', big: win ? 'Победа' : 'Поражение', why: 'Мат' }; }
+  if (ch.isCheckmate()) { const win = ch.turn() !== P.side; return { r: ch.turn() === 'w' ? '0-1' : '1-0', big: win ? $t('Победа') : $t('Поражение'), why: $t('Мат') }; }
   if (!ch.isDraw()) return null;
-  return { r: '1/2-1/2', big: 'Ничья', why: ch.isStalemate() ? 'Пат' : ch.isThreefoldRepetition() ? 'Троекратное повторение' : ch.isInsufficientMaterial() ? 'Не хватает фигур для мата' : '50 ходов без взятий и ходов пешками' };
+  return { r: '1/2-1/2', big: $t('Ничья'), why: ch.isStalemate() ? $t('Пат') : ch.isThreefoldRepetition() ? $t('Троекратное повторение') : ch.isInsufficientMaterial() ? $t('Не хватает фигур для мата') : $t('50 ходов без взятий и ходов пешками') };
 }
 
 export function practice(btn, c, moves) {
   const db = D.db(), P = db.play;
-  if (P && P.moves.length > (P.from || 0) && !playResult(playPos()) && !btn.dataset.sure) { btn.dataset.sure = 1; btn.textContent = 'Бросить прошлую партию?'; return; }
+  if (P && P.moves.length > (P.from || 0) && !playResult(playPos()) && !btn.dataset.sure) { btn.dataset.sure = 1; btn.textContent = $t('Бросить прошлую партию?'); return; }
   db.play = { level: D.heroLevel(), side: c.side, moves, from: moves.length, course: c.id, at: Date.now(), resigned: false }; D.save(); D.go('play');
 }
 
@@ -120,17 +121,17 @@ function theory(P, h, ch) {
   const c = D.courses.find(c => c.id === P.course); if (!c) return '';
   if (!c.tree) { c.tree = new Map(); for (const l of c.lines) for (const m of D.lineMv(l)) { const k = C.epd(m.before); if (!c.tree.has(k)) c.tree.set(k, new Map()); c.tree.get(k).set(m.lan, m); } }
   const i = h.findIndex((m, i) => i >= P.from && !c.tree.get(C.epd(m.before))?.has(m.lan));
-  if (i < 0) return c.tree.has(C.epd(ch.fen())) && ch.turn() === P.side ? 'Это ты учил. Вспомни ход.' : '';
+  if (i < 0) return c.tree.has(C.epd(ch.fen())) && ch.turn() === P.side ? $t('Это ты учил. Вспомни ход.') : '';
   if (i < h.length - 2) return '';
   const known = c.tree.get(C.epd(h[i].before));
-  if (!known) return 'Изученный вариант закончился, дальше играй сам.';
-  return h[i].color === P.side ? `По плану здесь ${[...known.values()].map(m => D.rich(C.fig(m.san))).join(' или ')}. Можно вернуть ход.` : 'Соперник свернул с изученного. Дальше играй сам: развивай фигуры и рокируй.';
+  if (!known) return $t('Изученный вариант закончился, дальше играй сам.');
+  return h[i].color === P.side ? $t`По плану здесь ${[...known.values()].map(m => D.rich(C.fig(m.san))).join($t(' или '))}. Можно вернуть ход.` : $t('Соперник свернул с изученного. Дальше играй сам: развивай фигуры и рокируй.');
 }
 
 export function renderPlay() {
   const { main, db, cs, esc, FOE, makeBoard, promoIfNeeded } = D;
   if (!db().play) return renderSetup();
-  const P = db().play, foe = P.side === 'w' ? 'b' : 'w', me = db().ccNick || db().nicks[0] || 'Ты';
+  const P = db().play, foe = P.side === 'w' ? 'b' : 'w', me = db().ccNick || db().nicks[0] || $t('Ты');
   const ck = c => P.tc ? `<span class="sp"></span><span class="ck num" id="ck-${c}"></span>` : '';
   main.innerHTML = `<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl">${cs(foe)}<b class="nm">${P.opp ? esc(P.opp.nick) : FOE}</b><span class="mut num">${P.level}</span>${ck(foe)}</div>
   <div class="slab" id="coach" aria-live="polite"></div><div class="low"><div id="moves"></div></div><div class="acts" id="acts"></div><div class="pl">${cs(P.side)}<b class="nm">${esc(me)}</b>${ck(P.side)}</div></section></div>`;
@@ -149,16 +150,16 @@ const SRC = [['cc', 'chess.com'], ['li', 'Lichess']];
 function prepHtml() {
   const { esc, rich } = D, d = prep.data;
   const line = (start, sans) => rich(C.fig(C.numbered(start, sans)));
-  const ml = side => { const l = Prep.mainLine(d.book, side, 8); return l.length ? `${line(Prep.START + ' 0 1', l.map(x => x.san))} <span class="mut">(${l[0].n} парт.)</span>` : '<span class="mut">мало партий</span>'; };
-  const rep = first => { const r = Prep.replies(d.book, first); return r.length ? r.map(x => `${rich(C.fig(x.san))} <span class="mut">${x.share}%</span>`).join(', ') : '<span class="mut">не встречалось</span>'; };
-  const res = d ? `<div class="prep-res"><p><b>${esc(d.nick)}</b>: ${d.stat.n} партий, средний рейтинг ${d.stat.rating || '—'}.</p>
+  const ml = side => { const l = Prep.mainLine(d.book, side, 8); return l.length ? $t`${line(Prep.START + ' 0 1', l.map(x => x.san))} <span class="mut">(${l[0].n} парт.)</span>` : $t('<span class="mut">мало партий</span>'); };
+  const rep = first => { const r = Prep.replies(d.book, first); return r.length ? r.map(x => `${rich(C.fig(x.san))} <span class="mut">${x.share}%</span>`).join(', ') : $t('<span class="mut">не встречалось</span>'); };
+  const res = d ? $t`<div class="prep-res"><p><b>${esc(d.nick)}</b>: ${d.stat.n} партий, средний рейтинг ${d.stat.rating || '—'}.</p>
     <p><b>Белыми</b> ${ml('w')}</p>
     <p><b>Чёрными</b> на 1.e4: ${rep('e4')}; на 1.d4: ${rep('d4')}</p>
-    ${d.holes.length ? `<h4>Где он набирает меньше всего</h4>${d.holes.map(h => `<p>${h.side === 'w' ? 'Его белыми' : 'Его чёрными'}: ${line(h.start, h.line)} <span class="mut">— ${h.pct}% очков в ${h.n} парт.</span></p>`).join('')}` : `<p class="mut">Явных слабых линий пока не видно: нужно хотя бы ${Prep.MIN_HOLE} партии в одной линии.</p>`}
+    ${d.holes.length ? $t`<h4>Где он набирает меньше всего</h4>${d.holes.map(h => $t`<p>${h.side === 'w' ? $t('Его белыми') : $t('Его чёрными')}: ${line(h.start, h.line)} <span class="mut">— ${h.pct}% очков в ${h.n} парт.</span></p>`).join('')}` : $t`<p class="mut">Явных слабых линий пока не видно: нужно хотя бы ${Prep.MIN_HOLE} партии в одной линии.</p>`}
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="opp-b" ${d.stat.w ? '' : 'disabled'}>Сыграть против его белых</button><button class="btn" id="opp-w" ${d.stat.b ? '' : 'disabled'}>Сыграть против его чёрных</button></div></div>` : '';
-  return `<div class="prep"><h3>Подготовка к сопернику</h3><p class="mut">Введи ник соперника: покажу его дебюты и слабые линии, а потом можно сыграть против его настоящих ходов.</p>
+  return $t`<div class="prep"><h3>Подготовка к сопернику</h3><p class="mut">Введи ник соперника: покажу его дебюты и слабые линии, а потом можно сыграть против его настоящих ходов.</p>
   <div class="opt">${SRC.map(([v, t]) => `<button data-src="${v}" class="${v === prep.src ? 'on' : ''}">${t}</button>`).join('')}</div>
-  <form id="prepf" class="row" style="gap:8px;margin-top:8px"><input type="text" id="prepn" placeholder="Ник соперника" value="${esc(prep.nick)}" autocomplete="off" spellcheck="false"><button class="btn" id="prepgo" ${prep.busy ? 'disabled' : ''}>${prep.busy ? 'Загружаю…' : 'Найти'}</button></form>
+  <form id="prepf" class="row" style="gap:8px;margin-top:8px"><input type="text" id="prepn" placeholder="Ник соперника" value="${esc(prep.nick)}" autocomplete="off" spellcheck="false"><button class="btn" id="prepgo" ${prep.busy ? 'disabled' : ''}>${prep.busy ? $t('Загружаю…') : $t('Найти')}</button></form>
   ${prep.error ? `<p class="mut">${esc(prep.error)}</p>` : ''}${res}</div>`;
 }
 function bindPrep() {
@@ -171,7 +172,7 @@ function bindPrep() {
     Object.assign(prep, { nick, busy: true, error: '', data: null }); renderSetup();
     try {
       const games = await Prep.fetchGames(prep.src, nick);
-      if (!games.length) throw new Error('У этого игрока не нашлось обычных шахматных партий.');
+      if (!games.length) throw new Error($t('У этого игрока не нашлось обычных шахматных партий.'));
       const { book, stat } = Prep.build(games);
       prep.data = { nick, games, book, stat, holes: Prep.holes(games, book) };
     } catch (err) { prep.error = err.message || String(err); }
@@ -192,9 +193,9 @@ function bindPrep() {
 export function renderSetup() {
   const { main, db, heroLevel, save, FOE } = D;
   setup.level ||= heroLevel();
-  main.innerHTML = `<div class="hello vs"><div><div><h1>Сыграй с ${FOE}</h1><p>${BROWSER ? 'В веб-версии вместо Maia играет Stockfish, ослабленный под выбранный уровень: чем ниже уровень, тем чаще он берёт не лучший ход.' : 'Эта нейросеть училась на партиях живых людей. Она играет и ошибается как они, а не как компьютер.'}</p></div>
+  main.innerHTML = $t`<div class="hello vs"><div><div><h1>Сыграй с ${FOE}</h1><p>${BROWSER ? $t('В веб-версии вместо Maia играет Stockfish, ослабленный под выбранный уровень: чем ниже уровень, тем чаще он берёт не лучший ход.') : $t('Эта нейросеть училась на партиях живых людей. Она играет и ошибается как они, а не как компьютер.')}</p></div>
   <div><h3>Уровень</h3><div class="lvls">${LEVELS.map(l => `<button data-l="${l}" class="${l === setup.level ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-  <div><h3>Твой цвет</h3><div class="opt">${[['w', 'Белые'], ['b', 'Чёрные'], ['r', 'Случайно']].map(([v, t]) => `<button data-s="${v}" class="${v === setup.side ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+  <div><h3>Твой цвет</h3><div class="opt">${[['w', $t('Белые')], ['b', $t('Чёрные')], ['r', $t('Случайно')]].map(([v, t]) => `<button data-s="${v}" class="${v === setup.side ? 'on' : ''}">${t}</button>`).join('')}</div></div>
   <div><h3>Часы</h3><div class="opt">${CLOCKS.map(([v, t]) => `<button data-tc="${v}" class="${v === setup.tc ? 'on' : ''}">${t}</button>`).join('')}</div></div>
   <div><h3>Режим</h3><div class="opt">${MODES.map(([v, t]) => `<button data-md="${v}" class="${v === setup.mode ? 'on' : ''}">${t}</button>`).join('')}</div></div>
   <button class="btn pri" id="start">Начать партию</button>${prepHtml()}</div><aside aria-hidden="true"><i class="${RANK[setup.level]}"></i><b>${setup.level}</b></aside></div>`;
@@ -230,26 +231,26 @@ function drawPlay(skipCoachN) {
   if (end && !P.over) { P.over = true; save(); if (!ch.isCheckmate()) sound.play('end'); }
   if (end) slab({ inv: true, big: end.big, label: end.why });
   else if (coachHold && coachHold.n === P.moves.length) {
-    slab({ say: `Стоп! ${rich(coachHold.msg)}`, cls: 'blunder', big: 'Стоп!', label: 'Тренер на плече', text: `<p>${rich(coachHold.msg)}</p>` });
+    slab({ say: $t`Стоп! ${rich(coachHold.msg)}`, cls: 'blunder', big: $t('Стоп!'), label: $t('Тренер на плече'), text: `<p>${rich(coachHold.msg)}</p>` });
   }
-  else if (!last) slab({ big: mine ? 'Твой ход' : `Ходит ${P.opp ? P.opp.nick : FOE}`, label: P.side === 'w' ? 'Ты играешь белыми' : 'Ты играешь чёрными' });
-  else { const t = theory(P, h, ch), rw = mine && P.mode === 'coach' ? riskWarn(P, ch, last, h.length) : ''; slab({ inv: mine, big: san, label: mine ? (ch.inCheck() ? 'Тебе шах, твой ход' : P.opp && P.inBook === h.length ? `${P.opp.nick} так и играет, твой ход` : P.opp ? 'Дальше он импровизирует, твой ход' : BROWSER ? 'Соперник сходил, твой ход' : 'Maia сходила, твой ход') : BROWSER ? 'Соперник думает' : 'Maia думает', text: (t ? `<p>${t}</p>` : '') + (rw ? `<p class="tipx">${rw}</p>` : '') }); }
+  else if (!last) slab({ big: mine ? $t('Твой ход') : $t`Ходит ${P.opp ? P.opp.nick : FOE}`, label: P.side === 'w' ? $t('Ты играешь белыми') : $t('Ты играешь чёрными') });
+  else { const t = theory(P, h, ch), rw = mine && P.mode === 'coach' ? riskWarn(P, ch, last, h.length) : ''; slab({ inv: mine, big: san, label: mine ? (ch.inCheck() ? $t('Тебе шах, твой ход') : P.opp && P.inBook === h.length ? $t`${P.opp.nick} так и играет, твой ход` : P.opp ? $t('Дальше он импровизирует, твой ход') : BROWSER ? $t('Соперник сходил, твой ход') : $t('Maia сходила, твой ход')) : BROWSER ? $t('Соперник думает') : $t('Maia думает'), text: (t ? `<p>${t}</p>` : '') + (rw ? `<p class="tipx">${rw}</p>` : '') }); }
   const el = $('#moves');
   el.innerHTML = h.map((m, i) => (i % 2 ? '' : `<span class="no num">${(i >> 1) + 1}</span>`) + `<span class="mv ${i === h.length - 1 ? 'on' : ''}"><span>${rich(C.fig(m.san))}</span></span>`).join('');
   el.scrollTop = el.scrollHeight;
   const a = $('#acts');
   if (coachHold && coachHold.n === P.moves.length && !end) {
-    a.innerHTML = '<button class="pri" id="cretry">Переходить</button><button id="ckeep">Оставить ход</button>';
+    a.innerHTML = $t('<button class="pri" id="cretry">Переходить</button><button id="ckeep">Оставить ход</button>');
     $('#cretry').onclick = () => { coachHold = null; takeBack(P); thinking = null; save(); drawPlay(); };
     $('#ckeep').onclick = () => { const skip = P.moves.length; coachHold = null; drawPlay(skip); };
     return;
   }
-  a.innerHTML = end ? `<button id="more">Новая партия</button>${h.length ? '<button class="pri" id="rev">Разобрать партию</button>' : ''}` : `${P.tc ? '' : `<button id="undo" ${h.length - (P.from || 0) < (mine ? 2 : 1) ? 'disabled' : ''}>Вернуть ход</button>`}<button id="gg">Сдаться</button>`;
+  a.innerHTML = end ? $t`<button id="more">Новая партия</button>${h.length ? $t('<button class="pri" id="rev">Разобрать партию</button>') : ''}` : $t`${P.tc ? '' : $t`<button id="undo" ${h.length - (P.from || 0) < (mine ? 2 : 1) ? 'disabled' : ''}>Вернуть ход</button>`}<button id="gg">Сдаться</button>`;
   const on = (s, f) => { const b = $(s); if (b) b.onclick = f; };
   on('#more', () => { coachHold = null; db().play = null; save(); renderPlay(); });
   on('#rev', () => { const g = playToGame(end.r); coachHold = null; db().play = null; save(); openGame(g); });
   on('#undo', () => { coachHold = null; P.moves.splice(mine ? -2 : -1); thinking = null; save(); drawPlay(); });
-  on('#gg', () => { const b = $('#gg'); if (b.dataset.sure) { coachHold = null; P.resigned = true; save(); drawPlay(); } else { b.dataset.sure = 1; b.textContent = 'Точно сдаться?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Сдаться'; } }, 3000); } });
+  on('#gg', () => { const b = $('#gg'); if (b.dataset.sure) { coachHold = null; P.resigned = true; save(); drawPlay(); } else { b.dataset.sure = 1; b.textContent = $t('Точно сдаться?'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = $t('Сдаться'); } }, 3000); } });
   if (mine && !end && P.mode === 'coach') cacheBeforeEval(P);
   if (!mine && !end) maiaMove(P, skipCoachN);
 }
@@ -292,8 +293,8 @@ async function coachCheck(P, n) {
     mateFor: mb < 0 && !(ma < 0) ? -mb : 0, mateHad: ma > 0 && ma <= 6 ? ma : 0,
     wa: wb, wb: wa, drawn: evAfter.wp === 50, // в explain.why wa — шансы до хода, wb — после
   });
-  const pct = res.text.includes('Шансы на победу') ? '' : ` Шансы упали с ${Math.round(wb)}% до ${Math.round(wa)}%.`;
-  return { n, msg: `${res.text}${pct} Попробуй найти ход лучше.` };
+  const pct = res.text.includes($t('Шансы на победу')) ? '' : $t` Шансы упали с ${Math.round(wb)}% до ${Math.round(wa)}%.`;
+  return { n, msg: $t`${res.text}${pct} Попробуй найти ход лучше.` };
 }
 
 async function maiaMove(P, skipCoachN) {
@@ -321,7 +322,7 @@ async function maiaMove(P, skipCoachN) {
   await wait;
   if (thinking !== me || db().play !== P || P.resigned) return;
   thinking = null;
-  if (!p?.length) return toast('Maia не запустилась: ' + (maia.dead || 'нет ответа'));
+  if (!p?.length) return toast($t('Maia не запустилась: ') + (maia.dead || $t('нет ответа')));
   if (P.mode === 'provoke' && D.badReplies) p = biasPolicy(p, D.badReplies());
   let c = p.filter(x => x[1] >= 2); if (!c.length) c = p.slice(0, 1);
   let r = Math.random() * c.reduce((s, x) => s + x[1], 0); const u = (c.find(x => (r -= x[1]) <= 0) || c[0])[0];
@@ -345,8 +346,8 @@ function pace(P) {
 }
 
 export function playToGame(result) {
-  const db = D.db(), P = db.play, ch = playPos(), me = db.ccNick || db.nicks[0] || 'Я', d = new Date(P.at), foe = P.opp?.nick || D.FOE;
-  for (const [k, v] of Object.entries({ Event: 'Игра с ' + foe, White: P.side === 'w' ? me : foe, Black: P.side === 'w' ? foe : me, Date: dayKey(d), UTCTime: d.toISOString().slice(11, 19), [P.side === 'w' ? 'BlackElo' : 'WhiteElo']: String(P.level), Result: result })) ch.setHeader(k, v);
+  const db = D.db(), P = db.play, ch = playPos(), me = db.ccNick || db.nicks[0] || $t('Я'), d = new Date(P.at), foe = P.opp?.nick || D.FOE;
+  for (const [k, v] of Object.entries({ Event: $t('Игра с ') + foe, White: P.side === 'w' ? me : foe, Black: P.side === 'w' ? foe : me, Date: dayKey(d), UTCTime: d.toISOString().slice(11, 19), [P.side === 'w' ? 'BlackElo' : 'WhiteElo']: String(P.level), Result: result })) ch.setHeader(k, v);
   if (P.tc) {
     ch.setHeader('TimeControl', P.tc); const h = ch.history(); while (ch.undo());
     h.forEach((s, i) => { ch.move(s); if (P.clks[i]) ch.setComment(`[%clk ${P.clks[i]}]`); });

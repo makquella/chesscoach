@@ -4,12 +4,13 @@
 import { Chess } from './lib/chess.js';
 import * as C from './core.js';
 import * as T from './tactics.js';
+import { $t, isEn } from './i18n.js';
 
 export const MAX_CANDS = 3;
 export const NEAR = 5; // ход не хуже лучшего на столько процентов шансов считается равноценным
 
 // Что это за ход: так проще увидеть, какие ходы ты пропускаешь.
-export const KIND = { check: 'шахи', capture: 'взятия', retreat: 'отступления', quiet: 'тихие ходы' };
+export const KIND = { check: $t('шахи'), capture: $t('взятия'), retreat: $t('отступления'), quiet: $t('тихие ходы') };
 export function moveKind(fen, uci) {
   let m; try { m = new Chess(fen).move(C.uciMove(uci)); } catch { return null; }
   if (m.san.includes('+') || m.san.includes('#')) return 'check';
@@ -47,10 +48,10 @@ export function summary(st) {
     const miss = (st.missed[k] || 0) / n;
     if (!worst || miss > worst.miss) worst = { kind: k, miss, n };
   }
-  const head = `Лучший ход был среди твоих кандидатов в ${pct(st.saw)}% позиций, сыгран — в ${pct(st.chose)}%.`;
+  const head = $t`Лучший ход был среди твоих кандидатов в ${pct(st.saw)}% позиций, сыгран — в ${pct(st.chose)}%.`;
   const evalErr = st.saw - st.chose;
-  const tail = worst && worst.miss >= .4 ? ` Чаще всего ты даже не рассматриваешь ${KIND[worst.kind]}: пропущено ${Math.round(100 * worst.miss)}%.`
-    : evalErr >= Math.max(2, st.n / 4) ? ' Кандидаты ты находишь, но часто выбираешь не тот: досчитывай каждый до конца.' : '';
+  const tail = worst && worst.miss >= .4 ? $t` Чаще всего ты даже не рассматриваешь ${KIND[worst.kind]}: пропущено ${Math.round(100 * worst.miss)}%.`
+    : evalErr >= Math.max(2, st.n / 4) ? $t(' Кандидаты ты находишь, но часто выбираешь не тот: досчитывай каждый до конца.') : '';
   return { text: head + tail, saw: pct(st.saw), chose: pct(st.chose), worst };
 }
 
@@ -65,12 +66,12 @@ const rnd = a => a[Math.floor(Math.random() * a.length)];
 // Позиция: своя ошибка из партий (чаще) или задача на тактику после хода соперника.
 function nextPos() {
   const own = D.positions();
-  if (own.length && Math.random() < .7) { const p = rnd(own); return { fen: C.replay(p.g)[p.i].before, from: 'Позиция из твоей партии' }; }
+  if (own.length && Math.random() < .7) { const p = rnd(own); return { fen: C.replay(p.g)[p.i].before, from: $t('Позиция из твоей партии') }; }
   const list = T.all(), aim = D.rating(), near = list.filter(p => Math.abs(p.r - aim) < 250);
   const p = rnd(near.length ? near : list);
   if (!p) return null;
   const ch = new Chess(p.fen); ch.move(C.uciMove(p.mv[0]));
-  return { fen: ch.fen(), from: 'Задача на тактику' };
+  return { fen: ch.fen(), from: $t('Задача на тактику') };
 }
 
 export async function open() {
@@ -78,7 +79,7 @@ export async function open() {
   if (!T.all().length) await T.load();
   const s = S = { stage: 'cands', fen: '', me: 'w', cands: [], lines: null };
   D.main.scrollTop = 0;
-  D.main.innerHTML = `<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl"><button id="back" class="bk">${D.ico('prev')}Тактика</button><span class="sp"></span><span>Думай кандидатами</span></div>
+  D.main.innerHTML = $t`<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl"><button id="back" class="bk">${D.ico('prev')}Тактика</button><span class="sp"></span><span>Думай кандидатами</span></div>
   <div class="slab tall" id="coach" aria-live="polite"></div><div class="task" id="task"></div><div class="acts" id="acts"></div></section></div>`;
   $('#back').onclick = () => { stop(); D.go('train'); };
   s.cg = D.makeBoard($('#board'), (a, b) => onMove(s, a, b));
@@ -88,7 +89,7 @@ export async function open() {
 function next(s) {
   if (!live(s)) return;
   const p = nextPos();
-  if (!p) return D.slab({ big: '…', label: 'Нет позиций', text: '<p>Разбери свою партию или открой задачи на тактику.</p>' });
+  if (!p) return D.slab({ big: '…', label: $t('Нет позиций'), text: $t('<p>Разбери свою партию или открой задачи на тактику.</p>') });
   Object.assign(s, { stage: 'cands', fen: p.fen, from: p.from, me: p.fen.split(' ')[1], cands: [], lines: null });
   // Движок считает, пока ты думаешь.
   s.calc = D.engine.search({ pos: 'fen ' + s.fen, turn: s.me, movetime: 900, multipv: 3, live: true }).promise;
@@ -98,15 +99,15 @@ function next(s) {
 function draw(s) {
   const { rich, slab, setBoard, arrow, col, cs } = D;
   setBoard(s.cg, s.fen, { orient: col(s.me), movable: s.stage === 'cands', shapes: s.cands.map(c => arrow(c.uci, 'live')) });
-  $('#task').innerHTML = `<div class="row"><b>${cs(s.me)} Ход ${s.me === 'w' ? 'белых' : 'чёрных'}</b><span class="sp"></span><span class="mut">${s.from}</span></div>
-  <p class="mut">${s.cands.length ? 'Кандидаты: ' + s.cands.map(c => rich(C.fig(c.san))).join(', ') : 'Пока ни одного кандидата.'}</p>`;
+  $('#task').innerHTML = $t`<div class="row"><b>${cs(s.me)} Ход ${s.me === 'w' ? $t('белых') : $t('чёрных')}</b><span class="sp"></span><span class="mut">${s.from}</span></div>
+  <p class="mut">${s.cands.length ? $t('Кандидаты: ') + s.cands.map(c => rich(C.fig(c.san))).join(', ') : $t('Пока ни одного кандидата.')}</p>`;
   if (s.stage === 'cands') {
-    slab({ inv: true, big: `${s.cands.length}/${MAX_CANDS}`, label: 'Найди ходы-кандидаты', text: `<p>Сделай на доске до ${MAX_CANDS} ходов, которые стоит рассмотреть: шахи, взятия, угрозы, отступления. Фигура вернётся на место.</p>` });
-    $('#acts').innerHTML = `<button id="tclr" ${s.cands.length ? '' : 'disabled'}>Стереть</button><button class="pri" id="tok" ${s.cands.length ? '' : 'disabled'}>Выбрать из них</button>`;
+    slab({ inv: true, big: `${s.cands.length}/${MAX_CANDS}`, label: $t('Найди ходы-кандидаты'), text: $t`<p>Сделай на доске до ${MAX_CANDS} ходов, которые стоит рассмотреть: шахи, взятия, угрозы, отступления. Фигура вернётся на место.</p>` });
+    $('#acts').innerHTML = $t`<button id="tclr" ${s.cands.length ? '' : 'disabled'}>Стереть</button><button class="pri" id="tok" ${s.cands.length ? '' : 'disabled'}>Выбрать из них</button>`;
     $('#tclr').onclick = () => { s.cands = []; draw(s); };
     $('#tok').onclick = () => { s.stage = 'pick'; draw(s); };
   } else if (s.stage === 'pick') {
-    slab({ inv: true, big: '?', label: 'Какой сыграешь?', text: '<p>Досчитай каждый кандидат и выбери один.</p>' });
+    slab({ inv: true, big: '?', label: $t('Какой сыграешь?'), text: $t('<p>Досчитай каждый кандидат и выбери один.</p>') });
     $('#acts').innerHTML = s.cands.map((c, k) => `<button data-c="${k}">${rich(C.fig(c.san))}</button>`).join('');
     D.main.querySelectorAll('[data-c]').forEach(b => b.onclick = () => finish(s, s.cands[+b.dataset.c].uci));
   }
@@ -132,7 +133,7 @@ async function winAfter(fen, uci, me) {
 async function finish(s, chosen) {
   const { rich, slab, setBoard, arrow, col } = D;
   s.stage = 'done';
-  slab({ big: '…', label: 'Проверяю кандидатов' });
+  slab({ big: '…', label: $t('Проверяю кандидатов') });
   $('#acts').innerHTML = '';
   const lines = await s.calc;
   if (!live(s)) return;
@@ -148,13 +149,13 @@ async function finish(s, chosen) {
   const res = judge(s.cands, bestWin, chosen), kind = moveKind(s.fen, best);
   const db = D.db(); db.think = record(db.think || fresh(), res, kind, s.cands.length); D.save();
   const bestSan = C.fig(new Chess(s.fen).move(C.uciMove(best)).san), sum = summary(db.think);
-  const head = res.choseBest ? 'Отлично' : res.sawBest ? 'Видел, но не выбрал' : 'Не рассмотрел';
-  const why = res.choseBest ? 'Лучший ход был среди кандидатов, и ты его выбрал.'
-    : res.sawBest ? `Лучший ход ${rich(bestSan)} был в твоём списке, но ты выбрал другой и теряешь ${res.loss}% шансов.`
-    : `Лучший ход ${rich(bestSan)} (${KIND[kind]}) ты даже не рассматривал. Выбранный ход теряет ${res.loss}% шансов.`;
-  slab({ cls: res.choseBest ? 'best' : res.sawBest ? 'inaccuracy' : 'mistake', big: head, label: `${db.think.n} ${db.think.n % 10 === 1 && db.think.n % 100 !== 11 ? 'позиция' : 'позиций'} пройдено`,
-    text: `<p>${why}</p><p class="mut">${s.cands.map(c => `${rich(C.fig(c.san))} ${Math.round(c.win)}%`).join(' · ')} · лучший ${rich(bestSan)} ${Math.round(bestWin)}%</p>${sum ? `<p class="tipx">${sum.text}</p>` : ''}` });
+  const head = res.choseBest ? $t('Отлично') : res.sawBest ? $t('Видел, но не выбрал') : $t('Не рассмотрел');
+  const why = res.choseBest ? $t('Лучший ход был среди кандидатов, и ты его выбрал.')
+    : res.sawBest ? $t`Лучший ход ${rich(bestSan)} был в твоём списке, но ты выбрал другой и теряешь ${res.loss}% шансов.`
+    : $t`Лучший ход ${rich(bestSan)} (${KIND[kind]}) ты даже не рассматривал. Выбранный ход теряет ${res.loss}% шансов.`;
+  slab({ cls: res.choseBest ? 'best' : res.sawBest ? 'inaccuracy' : 'mistake', big: head, label: isEn ? `${db.think.n} ${db.think.n === 1 ? 'position' : 'positions'} done` : `${db.think.n} ${db.think.n % 10 === 1 && db.think.n % 100 !== 11 ? 'позиция' : 'позиций'} пройдено`,
+    text: $t`<p>${why}</p><p class="mut">${s.cands.map(c => `${rich(C.fig(c.san))} ${Math.round(c.win)}%`).join(' · ')} · лучший ${rich(bestSan)} ${Math.round(bestWin)}%</p>${sum ? `<p class="tipx">${sum.text}</p>` : ''}` });
   setBoard(s.cg, s.fen, { orient: col(s.me), movable: false, shapes: [...s.cands.map(c => arrow(c.uci, 'live')), arrow(best, 'best')] });
-  $('#acts').innerHTML = '<button class="pri" id="tnx">Следующая позиция</button>';
+  $('#acts').innerHTML = $t('<button class="pri" id="tnx">Следующая позиция</button>');
   $('#tnx').onclick = () => next(s);
 }

@@ -162,25 +162,25 @@ class Updater
 
     public static ReleaseInfo ParseReleaseJson(string json)
     {
-        if (string.IsNullOrWhiteSpace(json)) throw new InvalidDataException("Пустой ответ от GitHub API.");
+        if (string.IsNullOrWhiteSpace(json)) throw new InvalidDataException(Lang.T("Пустой ответ от GitHub API.", "Empty response from the GitHub API."));
         var ser = new JavaScriptSerializer();
         var root = ser.DeserializeObject(json) as Dictionary<string, object>;
-        if (root == null) throw new InvalidDataException("Некорректный JSON от GitHub API.");
+        if (root == null) throw new InvalidDataException(Lang.T("Некорректный JSON от GitHub API.", "Invalid JSON from the GitHub API."));
 
         if (GetBool(root, "draft") || GetBool(root, "prerelease"))
-            throw new InvalidDataException("Последний релиз помечен как черновик или prerelease.");
+            throw new InvalidDataException(Lang.T("Последний релиз помечен как черновик или prerelease.", "The latest release is marked as a draft or prerelease."));
 
         string tag = GetString(root, "tag_name");
         int maj, min, pat;
         if (!TryParseVersion(tag, out maj, out min, out pat))
-            throw new InvalidDataException("Неверный формат версии релиза: " + tag);
+            throw new InvalidDataException(Lang.T("Неверный формат версии релиза: ", "Invalid release version format: ") + tag);
 
         string htmlUrl = GetString(root, "html_url");
         if (!IsAllowedReleasePageUrl(htmlUrl)) htmlUrl = DefaultReleasePage;
 
         object assetsObj;
         if (!root.TryGetValue("assets", out assetsObj))
-            throw new InvalidDataException("В релизе нет списка файлов.");
+            throw new InvalidDataException(Lang.T("В релизе нет списка файлов.", "The release has no file list."));
 
         object[] assets = assetsObj as object[];
         if (assets == null)
@@ -188,7 +188,7 @@ class Updater
             var list = assetsObj as System.Collections.ArrayList;
             if (list != null) assets = list.ToArray();
         }
-        if (assets == null) throw new InvalidDataException("В релизе нет файлов.");
+        if (assets == null) throw new InvalidDataException(Lang.T("В релизе нет файлов.", "The release has no files."));
 
         Dictionary<string, object> exeAsset = null;
         for (int i = 0; i < assets.Length; i++)
@@ -200,23 +200,23 @@ class Updater
                 break;
             }
         }
-        if (exeAsset == null) throw new InvalidDataException("В релизе не найден " + AssetName + ".");
+        if (exeAsset == null) throw new InvalidDataException(Lang.T("В релизе не найден ", "The release has no ") + AssetName + ".");
 
         string dlUrl = GetString(exeAsset, "browser_download_url");
         if (!IsAllowedDownloadUrl(dlUrl))
-            throw new InvalidDataException("Недопустимый адрес скачивания релиза.");
+            throw new InvalidDataException(Lang.T("Недопустимый адрес скачивания релиза.", "Invalid release download URL."));
 
         long size = GetInt64(exeAsset, "size");
         if (size <= 0 || size > MaxAssetSize)
-            throw new InvalidDataException("Недопустимый размер файла релиза.");
+            throw new InvalidDataException(Lang.T("Недопустимый размер файла релиза.", "Invalid release file size."));
 
         string digest = GetString(exeAsset, "digest");
         if (string.IsNullOrEmpty(digest) || !digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("В релизе отсутствует контрольная сумма SHA-256.");
+            throw new InvalidDataException(Lang.T("В релизе отсутствует контрольная сумма SHA-256.", "The release has no SHA-256 checksum."));
 
         string shaHex = digest.Substring(7).Trim().ToLowerInvariant();
         if (!Hex64Regex.IsMatch(shaHex))
-            throw new InvalidDataException("Некорректная контрольная сумма SHA-256 в релизе.");
+            throw new InvalidDataException(Lang.T("Некорректная контрольная сумма SHA-256 в релизе.", "Invalid SHA-256 checksum in the release."));
 
         return new ReleaseInfo
         {
@@ -443,13 +443,13 @@ class Updater
         string oldPath = exePath + ".old";
         if (!File.Exists(oldPath))
         {
-            error = "Предыдущая версия не найдена.";
+            error = Lang.T("Предыдущая версия не найдена.", "The previous version was not found.");
             return false;
         }
         string dir = Path.GetDirectoryName(exePath) ?? "";
         if (!CanWriteDirectory(dir))
         {
-            error = "Папка с программой защищена от записи.";
+            error = Lang.T("Папка с программой защищена от записи.", "The app's folder is write-protected.");
             return false;
         }
         string discardPath = exePath + ".discard";
@@ -460,7 +460,7 @@ class Updater
         }
         catch (Exception ex)
         {
-            error = "Не удалось подготовить откат: " + ex.Message;
+            error = Lang.T("Не удалось подготовить откат: ", "Couldn't prepare the rollback: ") + ex.Message;
             return false;
         }
         try
@@ -471,7 +471,7 @@ class Updater
         catch (Exception ex)
         {
             try { if (File.Exists(discardPath) && !File.Exists(exePath)) File.Move(discardPath, exePath); } catch { }
-            error = "Не удалось восстановить прошлую версию: " + ex.Message;
+            error = Lang.T("Не удалось восстановить прошлую версию: ", "Couldn't restore the previous version: ") + ex.Message;
             return false;
         }
     }
@@ -524,9 +524,9 @@ class Updater
             using (var resp = await client.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
             {
                 if (!resp.IsSuccessStatusCode)
-                    throw new IOException("Сервер вернул HTTP " + (int)resp.StatusCode + ".");
+                    throw new IOException(Lang.T("Сервер вернул HTTP ", "The server returned HTTP ") + (int)resp.StatusCode + ".");
                 if (resp.RequestMessage != null && resp.RequestMessage.RequestUri != null && resp.RequestMessage.RequestUri.Scheme != Uri.UriSchemeHttps)
-                    throw new IOException("Перенаправление на незащищённый адрес отклонено.");
+                    throw new IOException(Lang.T("Перенаправление на незащищённый адрес отклонено.", "A redirect to an insecure address was rejected."));
 
                 long totalRead = 0;
                 int lastPct = -1;
@@ -541,7 +541,7 @@ class Updater
                     {
                         totalRead += read;
                         if (totalRead > info.Size)
-                            throw new InvalidDataException("Размер скачанного файла превышает заявленный.");
+                            throw new InvalidDataException(Lang.T("Размер скачанного файла превышает заявленный.", "The downloaded file is larger than declared."));
                         await dst.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
                         sha.TransformBlock(buffer, 0, read, null, 0);
                         if (onProgress != null && info.Size > 0)
@@ -558,11 +558,11 @@ class Updater
                     sha.TransformFinalBlock(new byte[0], 0, 0);
                     await dst.FlushAsync(ct).ConfigureAwait(false);
                     if (totalRead != info.Size)
-                        throw new InvalidDataException("Файл скачался не полностью (" + totalRead + " из " + info.Size + " байт).");
+                        throw new InvalidDataException(Lang.T("Файл скачался не полностью (", "The file was not fully downloaded (") + totalRead + Lang.T(" из ", " of ") + info.Size + Lang.T(" байт).", " bytes)."));
 
                     string computed = BytesToHex(sha.Hash);
                     if (!string.Equals(computed, info.Sha256Hex, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("Контрольная сумма SHA-256 не совпала.");
+                        throw new InvalidDataException(Lang.T("Контрольная сумма SHA-256 не совпала.", "The SHA-256 checksum didn't match."));
                 }
             }
         }
@@ -650,7 +650,7 @@ class Updater
         {
             if (busy)
             {
-                err = "Дождись окончания проверки или загрузки обновления.";
+                err = Lang.T("Дождись окончания проверки или загрузки обновления.", "Wait for the update check or download to finish.");
                 error = err;
                 status = "error";
                 Notify();
@@ -732,10 +732,10 @@ class Updater
                         state.lastCheckUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
                         SaveStateQuiet();
                     }
-                    throw new IOException("Превышен лимит запросов к GitHub API. Попробуй позже.");
+                    throw new IOException(Lang.T("Превышен лимит запросов к GitHub API. Попробуй позже.", "GitHub API rate limit exceeded. Try again later."));
                 }
                 if (!resp.IsSuccessStatusCode)
-                    throw new IOException("GitHub API вернул HTTP " + code + ".");
+                    throw new IOException(Lang.T("GitHub API вернул HTTP ", "The GitHub API returned HTTP ") + code + ".");
                 json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
             }
 
@@ -893,12 +893,12 @@ class Updater
 
     static string FriendlyError(Exception ex)
     {
-        if (ex is TaskCanceledException) return "Превышено время ожидания ответа.";
+        if (ex is TaskCanceledException) return Lang.T("Превышено время ожидания ответа.", "The response timed out.");
         if (ex is HttpRequestException)
         {
             if (ex.InnerException != null && !string.IsNullOrEmpty(ex.InnerException.Message))
-                return "Нет соединения: " + ex.InnerException.Message;
-            return "Нет соединения с сервером обновлений.";
+                return Lang.T("Нет соединения: ", "No connection: ") + ex.InnerException.Message;
+            return Lang.T("Нет соединения с сервером обновлений.", "No connection to the update server.");
         }
         return ex.Message;
     }

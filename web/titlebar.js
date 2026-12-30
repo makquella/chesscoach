@@ -1,5 +1,6 @@
 // Кнопки управления окном и синхронизация состояния шапки (только Windows / WebView2).
 // В браузере и на iPhone модуль неактивен.
+import { $t } from './i18n.js';
 
 const SVG_MIN = '<svg viewBox="0 0 11 11" aria-hidden="true"><path d="M1 5.5h9"/></svg>';
 const SVG_MAX = '<svg viewBox="0 0 11 11" aria-hidden="true"><rect x="1.25" y="1.25" width="8.5" height="8.5"/></svg>';
@@ -16,8 +17,8 @@ export function parseWinState(arg) {
 
 export function maxButtonMeta(isMax) {
   return isMax
-    ? { label: 'Восстановить', icon: SVG_RESTORE }
-    : { label: 'Развернуть', icon: SVG_MAX };
+    ? { label: $t('Восстановить'), icon: SVG_RESTORE }
+    : { label: $t('Развернуть'), icon: SVG_MAX };
 }
 
 export function init({ host, isBrowser }) {
@@ -32,9 +33,9 @@ export function init({ host, isBrowser }) {
   box.id = 'wctl';
   box.className = 'wctl';
   box.innerHTML =
-    `<button id="wmin" type="button" aria-label="Свернуть" title="Свернуть">${SVG_MIN}</button>` +
-    `<button id="wmax" type="button" aria-label="Развернуть" title="Развернуть">${SVG_MAX}</button>` +
-    `<button id="wcls" type="button" aria-label="Закрыть" title="Закрыть">${SVG_CLOSE}</button>`;
+    $t`<button id="wmin" type="button" aria-label="Свернуть" title="Свернуть">${SVG_MIN}</button>` +
+    $t`<button id="wmax" type="button" aria-label="Развернуть" title="Развернуть">${SVG_MAX}</button>` +
+    $t`<button id="wcls" type="button" aria-label="Закрыть" title="Закрыть">${SVG_CLOSE}</button>`;
 
   const jobbar = document.getElementById('jobbar');
   if (jobbar) header.insertBefore(box, jobbar);

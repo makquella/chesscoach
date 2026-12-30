@@ -1,7 +1,7 @@
 {
   "name": "Chess Coach",
   "short_name": "Chess Coach",
-  "description": "Тренер по шахматам: разбор партий, тактика, дебюты, эндшпили",
+  "description": "Chess coach: game review, tactics, openings and endgames",
   "lang": "ru",
   "start_url": "./",
   "scope": "./",

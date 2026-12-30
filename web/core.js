@@ -1,20 +1,21 @@
 // Чистая шахматная логика: оценки, классы ходов, точность, подсказки тренера.
 import { Chess } from './lib/chess.js';
 import { VAL, gainOf, see, fig, uciMove, idea, why } from './explain.js';
+import { $t, isEn } from './i18n.js';
 export { FIG, fig, uciMove, THEMES, tip, idea, see } from './explain.js';
 
 export const CLS = {
-  brilliant:  { g: '!!', name: 'Бриллиантовый', many: 'Бриллиантовые', c: '#1fd3bd' },
-  great:      { g: '!',  name: 'Отличная находка', many: 'Находки', c: '#6ea8ff' },
-  best:       { g: '★',  name: 'Лучший', many: 'Лучшие', c: '#8fcf4d' },
-  excellent:  { g: '✓',  name: 'Превосходный', many: 'Превосходные', c: '#8fcf4d' },
-  good:       { g: '·',  name: 'Хороший', many: 'Хорошие', c: '#b9bbb8' },
-  book:       { g: '≡',  name: 'Теория', many: 'Теория', c: '#b9bbb8' },
-  forced:     { g: '→',  name: 'Вынужденный', many: 'Вынужденные', c: '#b9bbb8' },
-  inaccuracy: { g: '?!', name: 'Неточность', many: 'Неточности', c: '#ffd21f' },
-  mistake:    { g: '?',  name: 'Ошибка', many: 'Ошибки', c: '#ff9a3d' },
-  miss:       { g: '×',  name: 'Упущенный шанс', many: 'Упущенные шансы', c: '#ff8fc0' },
-  blunder:    { g: '??', name: 'Зевок', many: 'Зевки', c: '#ff4a36' },
+  brilliant:  { g: '!!', name: $t('Бриллиантовый'), many: $t('Бриллиантовые'), c: '#1fd3bd' },
+  great:      { g: '!',  name: $t('Отличная находка'), many: $t('Находки'), c: '#6ea8ff' },
+  best:       { g: '★',  name: $t('Лучший'), many: $t('Лучшие'), c: '#8fcf4d' },
+  excellent:  { g: '✓',  name: $t('Превосходный'), many: $t('Превосходные'), c: '#8fcf4d' },
+  good:       { g: '·',  name: $t('Хороший'), many: $t('Хорошие'), c: '#b9bbb8' },
+  book:       { g: '≡',  name: $t('Теория'), many: $t('Теория'), c: '#b9bbb8' },
+  forced:     { g: '→',  name: $t('Вынужденный'), many: $t('Вынужденные'), c: '#b9bbb8' },
+  inaccuracy: { g: '?!', name: $t('Неточность'), many: $t('Неточности'), c: '#ffd21f' },
+  mistake:    { g: '?',  name: $t('Ошибка'), many: $t('Ошибки'), c: '#ff9a3d' },
+  miss:       { g: '×',  name: $t('Упущенный шанс'), many: $t('Упущенные шансы'), c: '#ff8fc0' },
+  blunder:    { g: '??', name: $t('Зевок'), many: $t('Зевки'), c: '#ff4a36' },
 };
 export const epd = fen => fen.split(' ').slice(0, 4).join(' ');
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -57,8 +58,8 @@ export function parseGame(pgn) {
   const ch = new Chess();
   ch.loadPgn(pgn);
   const h = ch.getHeaders(), mv = ch.history({ verbose: true });
-  if (!mv.length) throw new Error('в партии нет ходов');
-  if (h.Variant && !/standard|chess$|from position/i.test(h.Variant)) throw new Error('вариант «' + h.Variant + '» не поддерживается');
+  if (!mv.length) throw new Error($t('в партии нет ходов'));
+  if (h.Variant && !/standard|chess$|from position/i.test(h.Variant)) throw new Error($t('вариант «') + h.Variant + $t('» не поддерживается'));
   const clk = {};
   for (const c of ch.getComments()) { const m = /\[%clk ([\d:.]+)\]/.exec(c.comment ?? ''); if (m) clk[c.fen] = m[1]; }
   const v = k => h[k] && !/^\?|^\*$/.test(h[k]) ? h[k] : '';
@@ -70,7 +71,7 @@ export function parseGame(pgn) {
     if (Number.isFinite(d)) ts = d;
   }
   const g = {
-    white: v('White') || 'Белые', black: v('Black') || 'Чёрные', we: v('WhiteElo'), be: v('BlackElo'),
+    white: v('White') || $t('Белые'), black: v('Black') || $t('Чёрные'), we: v('WhiteElo'), be: v('BlackElo'),
     result: /^(1-0|0-1|1\/2-1\/2)$/.test(h.Result) ? h.Result : '*', date: uDate.replace(/\.\?\?/g, ''), event: v('Event'), tc: v('TimeControl'),
     ts, start: mv[0].before, moves, clocks: Object.keys(clk).length ? mv.map(m => clk[m.after] || '') : null, hero: null, an: null,
   };
@@ -203,7 +204,7 @@ export function phases(mvs) {
 }
 
 // ---------- объяснения ----------
-const GEN = { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя' };
+const GEN = isEn ? { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' } : { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя' };
 // Материальный итог варианта для стороны color; вариант обрывается на спокойной позиции.
 export function swing(fen, pv, color) {
   const ch = new Chess(fen); let sum = 0, quiet = 0, first = null;
@@ -238,10 +239,10 @@ export function judge(mvs, ev, i, book, prevLoss, inBook, phase) {
   const bestSan = top ? fig(pvSans(m.before, top.pv, 1)[0] || '') : '';
 
   if (inBook && name !== undefined && loss < 10) {
-    r.cls = 'book'; r.text = name ? `Теоретический ход: ${name[1]}.` : 'Ход из дебютной теории.';
+    r.cls = 'book'; r.text = name ? $t`Теоретический ход: ${name[1]}.` : $t('Ход из дебютной теории.');
     return r;
   }
-  if (new Chess(m.before).moves().length === 1) { r.cls = 'forced'; r.text = 'Единственный возможный ход.'; return r; }
+  if (new Chess(m.before).moves().length === 1) { r.cls = 'forced'; r.text = $t('Единственный возможный ход.'); return r; }
 
   if (loss < 2) {
     const secondWin = second ? winFor(second, me) : 0;
@@ -253,8 +254,8 @@ export function judge(mvs, ev, i, book, prevLoss, inBook, phase) {
         r.cls = 'brilliant';
         const mate = mateFor(b);
         const reply = b.lines?.[0]?.pv[0] === s.uci ? pvSans(m.after, b.lines[0].pv, 4) : null;
-        r.text = `Жертва ${GEN[s.piece]} на ${s.sq}! ` + (mate > 0 ? `Соперник не спасается: мат в ${mate}.`
-          : reply?.length > 1 ? `На ${fig(s.by)} следует ${fig(reply[1])}, и позиция того стоит.` : `Брать невыгодно: после ${fig(s.by)} инициатива окупает материал.`);
+        r.text = $t`Жертва ${GEN[s.piece]} на ${s.sq}! ` + (mate > 0 ? $t`Соперник не спасается: мат в ${mate}.`
+          : reply?.length > 1 ? $t`На ${fig(s.by)} следует ${fig(reply[1])}, и позиция того стоит.` : $t`Брать невыгодно: после ${fig(s.by)} инициатива окупает материал.`);
         if (!(mate > 0) && !(reply?.length > 1)) r.sac = { by: s.by, uci: s.uci, piece: s.piece, sq: s.sq };
         return r;
       }
@@ -264,21 +265,21 @@ export function judge(mvs, ev, i, book, prevLoss, inBook, phase) {
     const freebie = m.captured && VAL[m.captured] >= 3 && see(new Chess(m.before), m.to) >= VAL[m.captured];
     if (isBest && second && !mated && !recapture && !freebie && wa - secondWin >= 20 && wa >= 40) {
       r.cls = 'great';
-      r.text = `Единственный ход, который держит позицию${id ? ': ' + id : ''}. Следующий по силе ${fig(pvSans(m.before, second.pv, 1)[0])} заметно хуже.`;
+      r.text = $t`Единственный ход, который держит позицию${id ? ': ' + id : ''}. Следующий по силе ${fig(pvSans(m.before, second.pv, 1)[0])} заметно хуже.`;
       return r;
     }
     r.cls = isBest ? 'best' : 'excellent';
-    r.text = mated ? 'Мат!' : isBest ? (id ? `Лучший ход: ${id}.` : 'Лучший ход в позиции.') : `Почти так же хорош, как ${bestSan}.`;
+    r.text = mated ? $t('Мат!') : isBest ? (id ? $t`Лучший ход: ${id}.` : $t('Лучший ход в позиции.')) : $t`Почти так же хорош, как ${bestSan}.`;
     const ma = mateFor(a), mb = mateFor(b);
     if (!mated && ma > 0 && ma <= 5 && !(mb > 0) && b.wp == null) {
       r.cls = 'miss'; r.theme = 'mateOut';
-      r.text = `Здесь был мат в ${ma}: ${numbered(m.before, pvSans(m.before, top.pv, ma * 2 - 1))}. Позиция всё ещё выиграна, но можно было закончить сразу.`;
+      r.text = $t`Здесь был мат в ${ma}: ${numbered(m.before, pvSans(m.before, top.pv, ma * 2 - 1))}. Позиция всё ещё выиграна, но можно было закончить сразу.`;
     }
     return r;
   }
 
   r.cls = loss < 5 ? 'good' : loss < 10 ? 'inaccuracy' : prevLoss >= 10 && wb >= 40 ? 'miss' : loss < 20 ? 'mistake' : 'blunder';
-  if (r.cls === 'good') { const id = idea(m.before, top.pv[0], phase); r.text = `Нормальный ход. Чуть точнее ${bestSan}${id ? ': ' + id : ''}.`; return r; }
+  if (r.cls === 'good') { const id = idea(m.before, top.pv[0], phase); r.text = $t`Нормальный ход. Чуть точнее ${bestSan}${id ? ': ' + id : ''}.`; return r; }
 
   const pun = b.lines?.[0]?.pv || [], ma = mateFor(a), mb = mateFor(b);
   // К потерям в варианте прибавляем то, что сам ход взял: это части одного размена.
@@ -292,7 +293,7 @@ export function judge(mvs, ev, i, book, prevLoss, inBook, phase) {
 export function explainSac(n, fenAfter, line) {
   const ch = new Chess(fenAfter); ch.move(uciMove(n.sac.uci));
   const refut = pvSans(ch.fen(), line.pv, 5);
-  if (refut.length) n.text = `Жертва ${GEN[n.sac.piece]} на ${n.sac.sq}! Если соперник берёт ${fig(n.sac.by)}, то ${numbered(ch.fen(), refut)} с оценкой ${evText(line)}.`;
+  if (refut.length) n.text = $t`Жертва ${GEN[n.sac.piece]} на ${n.sac.sq}! Если соперник берёт ${fig(n.sac.by)}, то ${numbered(ch.fen(), refut)} с оценкой ${evText(line)}.`;
   delete n.sac;
 }
 
@@ -354,8 +355,8 @@ export function exportPgn(g) {
   const mvs = replay(g), headers = [
     ['Event', g.event || 'Chess Coach'],
     ['Date', g.date || '????.??.??'],
-    ['White', g.white || 'Белые'],
-    ['Black', g.black || 'Чёрные'],
+    ['White', g.white || $t('Белые')],
+    ['Black', g.black || $t('Чёрные')],
     ['Result', g.result || '*'],
   ];
   if (g.we) headers.push(['WhiteElo', g.we]);

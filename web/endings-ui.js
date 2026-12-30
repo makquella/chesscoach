@@ -3,6 +3,7 @@ import { Chess } from './lib/chess.js';
 import { Chessground } from './lib/chessground.min.js';
 import * as C from './core.js';
 import { ENDGAMES, GROUPS } from './endgames.js';
+import { $t } from './i18n.js';
 
 // Границы проверены по точным таблицам: выигранные позиции Stockfish оценивает выше 70%, проигранные ниже 15%.
 const LOST = 26, WON = 62;
@@ -26,7 +27,7 @@ export function ownEndings() {
       const goal = w >= 80 ? 'win' : w >= 40 && w < 65 && after < LOST ? 'draw' : null;
       if (goal && (!b || n.loss > b.loss)) b = { id: g.id + ':' + i, own: true, g, i, goal, loss: n.loss, name: `${g.white} – ${g.black}`,
         // Ход берём из партии, только когда текст понадобился: список строится при каждой смене экрана.
-        get how() { return `В партии после ${C.fig(C.replay(g)[i].san)} шансы на победу упали с ${Math.round(w)}% до ${Math.round(after)}%. Доиграй эту позицию лучше.`; } };
+        get how() { return $t`В партии после ${C.fig(C.replay(g)[i].san)} шансы на победу упали с ${Math.round(w)}% до ${Math.round(after)}%. Доиграй эту позицию лучше.`; } };
     });
     if (b) out.push(b);
   }
@@ -53,7 +54,7 @@ export function conversionPositions(games) {
         id: g.id + ':' + peak, own: true, conv: true, g, i: peak, goal: 'win',
         loss: g.an.notes[peak]?.loss || 0,
         name: `${g.white} – ${g.black}`,
-        how: `У тебя здесь было ${Math.round(peakW)}% шансов на победу, но партия не закончилась выигрышем. Дожми перевес спокойно.`,
+        how: $t`У тебя здесь было ${Math.round(peakW)}% шансов на победу, но партия не закончилась выигрышем. Дожми перевес спокойно.`,
       });
     }
   }
@@ -64,7 +65,7 @@ export const egKey = p => (p.conv ? 'cv:' : 'eg:') + p.id;
 export const egFen = p => p.own ? C.replay(p.g)[p.i].before : p.fen;
 export const endings = () => [...ownEndings(), ...ENDGAMES];
 export const dueEndings = () => [...conversionPositions(D.db().games), ...endings()].filter(p => D.srsState(egKey(p)) === 'due').sort((a, b) => D.db().srs[egKey(a)].due - D.db().srs[egKey(b)].due);
-export const goalText = p => p.goal === 'win' ? 'Выиграй' : 'Удержи ничью';
+export const goalText = p => p.goal === 'win' ? $t('Выиграй') : $t('Удержи ничью');
 
 const $ = s => D.main.querySelector(s);
 
@@ -74,10 +75,10 @@ function renderEgList() {
   const { main, srsState, esc, plural, col } = D;
   const conv = conversionPositions(D.db().games), own = ownEndings(), due = dueEndings(), all = [...conv, ...endings()], next = all.find(p => srsState(egKey(p)) === 'new');
   const card = p => `<button class="egc" data-e="${esc(egKey(p))}"><span class="mini"></span><b>${esc(p.name)}</b><span class="egg2"><i class="${srsState(egKey(p))}"></i>${goalText(p)}</span></button>`;
-  main.innerHTML = `<div class="egs"><div class="oph"><div><h1>Эндшпили</h1><p>${own.length || conv.length ? 'Сначала дожми перевес и концовки из своих партий. ' : ''}Соперник здесь Stockfish: он защищается до конца и сразу находит спасение, если ошибёшься.</p></div>
-  ${due.length ? `<button class="btn pri" id="rep">Повторить ${plural(due.length, 'позицию', 'позиции', 'позиций')}</button>` : next ? '<button class="btn pri" id="nxe">Начать</button>' : ''}</div>
-  ${conv.length ? `<section class="inv"><h2>Дожми перевес</h2><div class="egg">${conv.map(card).join('')}</div></section>` : ''}
-  ${own.length ? `<section class="inv"><h2>Из твоих партий</h2><div class="egg">${own.map(card).join('')}</div></section>` : ''}
+  main.innerHTML = $t`<div class="egs"><div class="oph"><div><h1>Эндшпили</h1><p>${own.length || conv.length ? $t('Сначала дожми перевес и концовки из своих партий. ') : ''}Соперник здесь Stockfish: он защищается до конца и сразу находит спасение, если ошибёшься.</p></div>
+  ${due.length ? $t`<button class="btn pri" id="rep">Повторить ${plural(due.length, $t('позицию'), $t('позиции'), $t('позиций'))}</button>` : next ? $t('<button class="btn pri" id="nxe">Начать</button>') : ''}</div>
+  ${conv.length ? $t`<section class="inv"><h2>Дожми перевес</h2><div class="egg">${conv.map(card).join('')}</div></section>` : ''}
+  ${own.length ? $t`<section class="inv"><h2>Из твоих партий</h2><div class="egg">${own.map(card).join('')}</div></section>` : ''}
   ${GROUPS.map(([k, t]) => `<section><h2>${t}</h2><div class="egg">${ENDGAMES.filter(p => p.group === k).map(card).join('')}</div></section>`).join('')}</div>`;
   main.querySelectorAll('.egc').forEach(b => {
     const p = all.find(p => egKey(p) === b.dataset.e), fen = egFen(p);
@@ -96,7 +97,7 @@ export function startEnding(p, queue = []) {
 
 function renderEnding() {
   const { main, ico, cs, esc, makeBoard, engine } = D, e = eg;
-  main.innerHTML = `<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl"><button id="back" class="bk">${ico('prev')}Все эндшпили</button><span class="sp"></span>${cs(e.me)}<span>${goalText(e.p)}</span></div>
+  main.innerHTML = $t`<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl"><button id="back" class="bk">${ico('prev')}Все эндшпили</button><span class="sp"></span>${cs(e.me)}<span>${goalText(e.p)}</span></div>
   <div class="slab tall" id="coach" aria-live="polite"></div>
   <div class="task"><div class="row"><b>${esc(e.p.name)}</b></div><p class="opm" id="opm"></p></div>
   <div class="acts" id="acts"></div></section></div>`;
@@ -115,15 +116,15 @@ function egAsk() {
   const { rich, arrow, sleep, slab } = D, e = eg, last = e.ch.history({ verbose: true }).at(-1), how = `<p class="${last ? 'tipx' : ''}">${rich(e.p.how)}</p>`;
   egBoard();
   if (last) { const id = D.bumpDemo(); cg.setAutoShapes([arrow(last.lan, 'foe')]); sleep(1300).then(() => { if (D.getDemo() === id && eg === e) cg.setAutoShapes([]); }); }
-  slab(last ? { inv: true, big: rich(C.fig(last.san)), label: e.ch.inCheck() ? 'Тебе шах, твой ход' : 'Твой ход', text: how } : { inv: true, big: e.p.goal === 'win' ? 'Выиграй' : 'Удержи', label: e.p.goal === 'win' ? (e.p.group === 'mate' ? 'Поставь мат' : 'Доведи до победы') : 'Не дай сопернику выиграть', text: how });
-  $('#acts').innerHTML = `${last ? '<button id="re">Сначала</button>' : ''}<button id="tell">Показать ход</button>`;
+  slab(last ? { inv: true, big: rich(C.fig(last.san)), label: e.ch.inCheck() ? $t('Тебе шах, твой ход') : $t('Твой ход'), text: how } : { inv: true, big: e.p.goal === 'win' ? $t('Выиграй') : $t('Удержи'), label: e.p.goal === 'win' ? (e.p.group === 'mate' ? $t('Поставь мат') : $t('Доведи до победы')) : $t('Не дай сопернику выиграть'), text: how });
+  $('#acts').innerHTML = $t`${last ? $t('<button id="re">Сначала</button>') : ''}<button id="tell">Показать ход</button>`;
   if ($('#re')) $('#re').onclick = () => startEnding(e.p, e.queue);
   $('#tell').onclick = async ev => {
     ev.currentTarget.disabled = true; D.bumpDemo();
     const r = await egSearch(e, 700); if (eg !== e || !r?.length) return;
     const u = r[0].pv[0], m = new Chess(e.ch.fen()).move(C.uciMove(u)), t = C.idea(e.ch.fen(), u, 2); e.slips++;
     egBoard({ shapes: [arrow(u)] });
-    slab({ inv: true, big: rich(C.fig(m.san)), label: 'Сыграй этот ход', text: `<p>${rich(C.fig(m.san))}${t ? ' ' + rich(C.fig(t)) : ''}.</p><p class="tipx">${rich(e.p.how)}</p>` });
+    slab({ inv: true, big: rich(C.fig(m.san)), label: $t('Сыграй этот ход'), text: `<p>${rich(C.fig(m.san))}${t ? ' ' + rich(C.fig(t)) : ''}.</p><p class="tipx">${rich(e.p.how)}</p>` });
   };
 }
 
@@ -135,7 +136,7 @@ async function egMove(from, to) {
   if (eg !== e) return;
   if (!u) return egBoard();
   D.bumpDemo(); e.ch.move(C.uciMove(u.lan)); e.n++; if (u.promotion) e.prom = true;
-  egBoard({ movable: false }); slab({ big: rich(C.fig(u.san)), label: 'Соперник думает' }); $('#acts').innerHTML = '';
+  egBoard({ movable: false }); slab({ big: rich(C.fig(u.san)), label: $t('Соперник думает') }); $('#acts').innerHTML = '';
   let ev = C.terminal(e.ch), lines = null;
   if (!ev) {
     lines = await egSearch(e, 400, e.p.goal === 'draw' ? 5 : 1); if (eg !== e) return;
@@ -145,10 +146,10 @@ async function egMove(from, to) {
     ev = lines[0];
   }
   const w = C.winFor(ev, e.me);
-  if (e.ch.isCheckmate()) return egEnd('Мат');
+  if (e.ch.isCheckmate()) return egEnd($t('Мат'));
   if (ev.wp === 50) return e.p.goal === 'draw' ? egEnd(drawWhy(e.ch)) : egSlip(u, null, w);
   if (w < e.floor) return egSlip(u, lines[0].pv[0], w);
-  if (egDone(e, ev, w)) return egEnd(e.p.goal === 'draw' ? 'Дальше соперник не пробьётся' : e.p.own ? 'Соперник сдался' : 'Дальше дело техники');
+  if (egDone(e, ev, w)) return egEnd(e.p.goal === 'draw' ? $t('Дальше соперник не пробьётся') : e.p.own ? $t('Соперник сдался') : $t('Дальше дело техники'));
   const r = e.p.goal === 'draw' ? await trickiest(e, lines) : lines[0].pv[0];
   await sleep(250); if (eg !== e) return;
   const m = e.ch.move(C.uciMove(r || lines[0].pv[0]));
@@ -156,7 +157,7 @@ async function egMove(from, to) {
   egAsk();
 }
 
-const drawWhy = ch => ch.isStalemate() ? 'Пат' : ch.isInsufficientMaterial() ? 'Матовать нечем' : ch.isThreefoldRepetition() ? 'Троекратное повторение' : '50 ходов без взятий и ходов пешками';
+const drawWhy = ch => ch.isStalemate() ? $t('Пат') : ch.isInsufficientMaterial() ? $t('Матовать нечем') : ch.isThreefoldRepetition() ? $t('Троекратное повторение') : $t('50 ходов без взятий и ходов пешками');
 function egDone(e, ev, w) {
   if (e.p.group === 'mate') return false;
   if (e.p.goal === 'draw') return e.n >= 10 || w >= 90;
@@ -184,9 +185,9 @@ async function trickiest(e, lines) {
 function egSlip(u, reply, w) {
   const { rich, slab, badgeShape, arrow, setBoard, sleep, col } = D;
   const e = eg, win = e.p.goal === 'win', m = reply && new Chess(u.after).move(C.uciMove(reply)), R = m && rich(C.fig(m.san)); e.slips++;
-  slab({ cls: 'blunder', big: rich(C.fig(u.san)), label: !win ? 'Ничья упущена' : w < LOST ? 'Теперь выигрывает соперник' : !m && e.ch.isStalemate() ? 'Это пат' : 'Выигрыш упущен',
-    text: `<p>${!m ? (e.ch.isStalemate() ? 'Сопернику нечем ходить, партия сразу закончилась вничью.' : drawWhy(e.ch) + ': партия закончилась вничью.') : win && w >= LOST ? `Соперник отвечает ${R}, и выиграть уже нельзя.` : `Соперник отвечает ${R} и выигрывает.`}</p><p class="tipx">${rich(e.p.how)}</p>` });
-  $('#acts').innerHTML = `${m ? '<button id="again">Показать ещё раз</button>' : ''}<button class="pri" id="undo">Вернуть ход</button>`;
+  slab({ cls: 'blunder', big: rich(C.fig(u.san)), label: !win ? $t('Ничья упущена') : w < LOST ? $t('Теперь выигрывает соперник') : !m && e.ch.isStalemate() ? $t('Это пат') : $t('Выигрыш упущен'),
+    text: `<p>${!m ? (e.ch.isStalemate() ? $t('Сопернику нечем ходить, партия сразу закончилась вничью.') : drawWhy(e.ch) + $t(': партия закончилась вничью.')) : win && w >= LOST ? $t`Соперник отвечает ${R}, и выиграть уже нельзя.` : $t`Соперник отвечает ${R} и выигрывает.`}</p><p class="tipx">${rich(e.p.how)}</p>` });
+  $('#acts').innerHTML = $t`${m ? $t('<button id="again">Показать ещё раз</button>') : ''}<button class="pri" id="undo">Вернуть ход</button>`;
   const show = async () => {
     const id = D.bumpDemo(), ok = () => D.getDemo() === id && eg === e;
     egBoard({ movable: false, cls: 'blunder', shapes: [badgeShape(u.to, 'blunder')] });
@@ -206,8 +207,8 @@ function egEnd(why) {
   db().srs[key] = { box, due: Date.now() + (e.slips ? 6e5 : INTERVAL[box] * DAY) }; mark('e'); jobLabel();
   egBoard({ movable: false });
   const nx = e.queue[0] || endings().find(p => srsState(egKey(p)) === 'new');
-  slab({ cls: 'win', big: e.p.goal === 'win' ? 'Победа' : 'Ничья', label: why, text: `<p>${e.slips ? `Были ошибки или подсказки: ${e.slips}. Сыграй ещё раз без них.` : 'Ни одной ошибки. Повторим через ' + plural(INTERVAL[box], 'день', 'дня', 'дней') + '.'}</p>` });
-  $('#acts').innerHTML = `${e.p.own ? '<button id="og">Открыть партию</button>' : ''}<button id="re" class="${e.slips ? 'pri' : ''}">Ещё раз</button><button id="nx" class="${e.slips ? '' : 'pri'}">${planned('e') ? 'К плану' : nx ? 'Дальше' : 'Все эндшпили'}</button>`;
+  slab({ cls: 'win', big: e.p.goal === 'win' ? $t('Победа') : $t('Ничья'), label: why, text: `<p>${e.slips ? $t`Были ошибки или подсказки: ${e.slips}. Сыграй ещё раз без них.` : $t('Ни одной ошибки. Повторим через ') + plural(INTERVAL[box], $t('день'), $t('дня'), $t('дней')) + '.'}</p>` });
+  $('#acts').innerHTML = $t`${e.p.own ? $t('<button id="og">Открыть партию</button>') : ''}<button id="re" class="${e.slips ? 'pri' : ''}">Ещё раз</button><button id="nx" class="${e.slips ? '' : 'pri'}">${planned('e') ? $t('К плану') : nx ? $t('Дальше') : $t('Все эндшпили')}</button>`;
   if ($('#og')) $('#og').onclick = () => openGame(e.p.g, e.p.i + 1);
   $('#re').onclick = () => startEnding(e.p, e.queue);
   $('#nx').onclick = () => planned('e') ? go('today') : nx ? startEnding(nx, e.queue.slice(1)) : $('#back').click();

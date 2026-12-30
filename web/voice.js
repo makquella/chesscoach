@@ -1,27 +1,29 @@
 // Голосовой тренер: читает вслух разбор ходов, решения задач и предупреждения тренера по-русски.
 // Синтез речи встроен в браузер и Windows (Web Speech API): без сети и без сервера.
-const LET = { a: 'а', b: 'бэ', c: 'цэ', d: 'дэ', e: 'е', f: 'эф', g: 'жэ', h: 'аш' };
-const NUM = ['', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь'];
-const PIECE = { K: 'король', Q: 'ферзь', R: 'ладья', B: 'слон', N: 'конь' };
-const PROMO = { Q: 'ферзя', R: 'ладью', B: 'слона', N: 'коня' };
-const FIG = { '♔': 'король', '♕': 'ферзь', '♖': 'ладья', '♗': 'слон', '♘': 'конь', '♚': 'король', '♛': 'ферзь', '♜': 'ладья', '♝': 'слон', '♞': 'конь' };
+import { $t, isEn } from './i18n.js';
+// По-английски поля читаются как есть: «e5», а фигуры называются английскими словами.
+const LET = isEn ? { a: 'a', b: 'b', c: 'c', d: 'd', e: 'e', f: 'f', g: 'g', h: 'h' } : { a: 'а', b: 'бэ', c: 'цэ', d: 'дэ', e: 'е', f: 'эф', g: 'жэ', h: 'аш' };
+const NUM = isEn ? ['', '1', '2', '3', '4', '5', '6', '7', '8'] : ['', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь'];
+const PIECE = isEn ? { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' } : { K: 'король', Q: 'ферзь', R: 'ладья', B: 'слон', N: 'конь' };
+const PROMO = isEn ? PIECE : { Q: 'ферзя', R: 'ладью', B: 'слона', N: 'коня' };
+const FIG = Object.fromEntries([...'♔♕♖♗♘'].flatMap((c, i) => [[c, PIECE['KQRBN'[i]]], [String.fromCharCode(c.charCodeAt(0) + 6), PIECE['KQRBN'[i]]]]));
 
-export const square = sq => `${LET[sq[0]]} ${NUM[+sq[1]]}`;
+export const square = sq => isEn ? sq : `${LET[sq[0]]} ${NUM[+sq[1]]}`;
 
 // Ход в записи SAN словами: Nxe5+ → «конь бьёт е пять, шах».
 export function sanSpeech(san) {
-  const s = String(san).trim(), c = s.replace(/[!?]+$/, ''), tail = /#$/.test(c) ? ', мат' : /\+$/.test(c) ? ', шах' : '', b = c.replace(/[+#]+$/, '');
-  if (/^(O-O-O|0-0-0)$/.test(b)) return 'длинная рокировка' + tail;
-  if (/^(O-O|0-0)$/.test(b)) return 'короткая рокировка' + tail;
+  const s = String(san).trim(), c = s.replace(/[!?]+$/, ''), tail = /#$/.test(c) ? $t(', мат') : /\+$/.test(c) ? $t(', шах') : '', b = c.replace(/[+#]+$/, '');
+  if (/^(O-O-O|0-0-0)$/.test(b)) return $t('длинная рокировка') + tail;
+  if (/^(O-O|0-0)$/.test(b)) return $t('короткая рокировка') + tail;
   const m = /^([KQRBN])?([a-h])?([1-8])?(x)?([a-h][1-8])(?:=([QRBN]))?$/.exec(b);
   if (!m) return s;
   const [, p, ff, fr, x, to, pr] = m, w = [];
   if (p) w.push(PIECE[p]);
   if (ff) w.push(LET[ff]);
   if (fr) w.push(NUM[+fr]);
-  if (x) w.push('бьёт');
+  if (x) w.push($t('бьёт'));
   w.push(square(to));
-  if (pr) w.push(', превращение в ' + PROMO[pr]);
+  if (pr) w.push($t(', превращение в ') + PROMO[pr]);
   return w.join(' ').replace(' ,', ',') + tail;
 }
 
@@ -37,14 +39,14 @@ export function speech(html) {
     .replace(/&(#\d+|[a-z]+);/g, (e, k) => k[0] === '#' ? String.fromCharCode(+k.slice(1)) : ENT[k] ?? ' ')
     .replace(/[♔♕♖♗♘♚♛♜♝♞]/g, c => FIG[c] + ' ');
   t = t.replace(/(^|[^\w])(O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)(?![\w])/g, (_, a, san) => a + sanSpeech(san))
-    .replace(/(^|[^\w])x([a-h][1-8])(?![\w])/g, (_, a, sq) => `${a}бьёт ${square(sq)}`);
+    .replace(/(^|[^\w])x([a-h][1-8])(?![\w])/g, (_, a, sq) => $t`${a}бьёт ${square(sq)}`);
   return t.replace(/\s+([.,!?:;])/g, '$1').replace(/([.!?])(\s*\.)+/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
 // Лучший русский голос из доступных: сначала известные качественные, потом любой русский.
 export function pickVoice(list) {
-  const ru = (list || []).filter(v => /^ru/i.test(v.lang || ''));
-  return ru.find(v => /google|milena|yuri|irina|pavel|svetlana|dmitry|dariya/i.test(v.name || '')) || ru[0] || null;
+  const ru = (list || []).filter(v => (isEn ? /^en/i : /^ru/i).test(v.lang || ''));
+  return ru.find(v => (isEn ? /google|samantha|daniel|aria|jenny|guy|zira|david/i : /google|milena|yuri|irina|pavel|svetlana|dmitry|dariya/i).test(v.name || '')) || ru[0] || null;
 }
 
 let on = false, voice = null;
@@ -66,6 +68,6 @@ export function say(html) {
   const t = speech(html); if (!t) return;
   stop();
   const u = new globalThis.SpeechSynthesisUtterance(t);
-  u.lang = 'ru-RU'; u.rate = 1.05; if (voice) u.voice = voice;
+  u.lang = isEn ? 'en-US' : 'ru-RU'; u.rate = 1.05; if (voice) u.voice = voice;
   synth().speak(u);
 }

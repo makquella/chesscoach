@@ -1,6 +1,7 @@
 // Слияние Stockfish × Maia: человеческая сложность, практические ловушки, время против сложности.
 import * as C from './core.js';
 import * as Tm from './time.js';
+import { $t } from './i18n.js';
 
 // Энтропия Шеннона (в битах) по распределению вероятностей ходов Maia: [[uci, pct], …].
 export function entropy(ht) {
@@ -29,22 +30,22 @@ export function complexity(ev, note, color) {
   if (note && C.isBad(note.cls) && note.hb != null && note.hb < 3 && note.hp != null && note.hp >= 20) {
     return {
       score, gap, ent, tag: 'computer',
-      label: 'Компьютерная придирка',
-      detail: `Точный ресурс находят меньше 3% игроков твоего уровня — не ругай себя за этот ход.`,
+      label: $t('Компьютерная придирка'),
+      detail: $t`Точный ресурс находят меньше 3% игроков твоего уровня — не ругай себя за этот ход.`,
     };
   }
   if (note && C.isSerious(note.cls) && note.hb != null && note.hb >= 35) {
     return {
       score, gap, ent, tag: 'human',
-      label: 'Человеческий промах',
-      detail: `Лучший ход находят ${Math.round(note.hb)}% игроков твоего уровня — приоритет №1 для роста.`,
+      label: $t('Человеческий промах'),
+      detail: $t`Лучший ход находят ${Math.round(note.hb)}% игроков твоего уровня — приоритет №1 для роста.`,
     };
   }
   if (gap >= 18 && (ent >= 1.1 || !note?.ht)) {
     return {
       score, gap, ent, tag: 'critical',
-      label: 'Критическая точка',
-      detail: `Единственный сильный ход: разрыв со вторым ${Math.round(gap)}% шансов.`,
+      label: $t('Критическая точка'),
+      detail: $t`Единственный сильный ход: разрыв со вторым ${Math.round(gap)}% шансов.`,
     };
   }
   return { score, gap, ent, tag: '', label: '', detail: '' };
@@ -98,9 +99,9 @@ export function timeVsComplexity(g) {
     if (cx.score < 25 && !C.isSerious(g.an.notes[i].cls) && s.t >= lim.long) overthoughtEasy++;
   }
   let text = '';
-  if (rushedCritical && overthoughtEasy) text = `В ${rushedCritical} критических точках ты сходил в спешке, а на ${overthoughtEasy} простых потратил лишнее время.`;
-  else if (rushedCritical) text = `Спешка в критических точках: ${rushedCritical} из ${criticalTotal} решающих ходов сделаны почти сразу.`;
-  else if (overthoughtEasy) text = `На ${overthoughtEasy} простых позициях ушло слишком много времени — береги его для сложных моментов.`;
+  if (rushedCritical && overthoughtEasy) text = $t`В ${rushedCritical} критических точках ты сходил в спешке, а на ${overthoughtEasy} простых потратил лишнее время.`;
+  else if (rushedCritical) text = $t`Спешка в критических точках: ${rushedCritical} из ${criticalTotal} решающих ходов сделаны почти сразу.`;
+  else if (overthoughtEasy) text = $t`На ${overthoughtEasy} простых позициях ушло слишком много времени — береги его для сложных моментов.`;
   return { rushedCritical, overthoughtEasy, criticalTotal, text };
 }
 

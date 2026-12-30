@@ -1,8 +1,9 @@
 // Скриншоты и кадры для README: настоящий ChessCoach.exe с демо-базой (tools/shots/demo-db.mjs), снятый через DevTools WebView2.
 // Только Windows, из обычного терминала. Твоя папка ChessCoach не трогается.
-//   ./build.ps1; node tools/shots/shots.mjs --out shots
+//   ./build.ps1; node tools/shots/shots.mjs --out shots [--lang en]
 // В папке --out: *.png (1440×900, вдвое плотнее экрана) и кадры гифок в film-*/ с временем кадра в имени.
 // Снимки телефона делает phone.mjs в WebKit, мокапы и гифки собирает tools/shots/compose.py.
+import './lang.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +15,7 @@ import * as C from '../../web/core.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const opt = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
 const EXE = path.resolve(opt('exe', path.join(ROOT, 'dist', 'ChessCoach.exe'))), OUT = path.resolve(opt('out', 'shots')), PORT = 9334;
+const LANG = opt('lang', 'ru'); // язык интерфейса на снимках; без выбора программа взяла бы язык Windows
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const W = 1440, H = 900;
 
@@ -47,6 +49,11 @@ async function open(theme) {
   await p.send('Page.enable');
   await size(p, W, H, 2);
   for (let i = 0; i < 600 && !(await p.run('!!window.ready')); i++) await sleep(100);
+  if (await p.run(`localStorage.getItem('cc-lang')`) !== LANG) {
+    await p.run(`localStorage.setItem('cc-lang', ${JSON.stringify(LANG)}); location.reload(); 1`);
+    await sleep(1500);
+    for (let i = 0; i < 600 && !(await p.run('!!window.ready').catch(() => false)); i++) await sleep(100);
+  }
   await sleep(3500); // заставка ушла, план посчитан
   return p;
 }

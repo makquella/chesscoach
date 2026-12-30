@@ -8,7 +8,7 @@ const dir = new URL('../web/', import.meta.url);
 const read = f => readFileSync(new URL(f, dir), 'utf8');
 const files = readdirSync(dir).filter(f => f.endsWith('.js'));
 const exported = (src, name) =>
-  new RegExp(`export\\s+(async\\s+)?(function\\*?|const|let|var|class)\\s+${name}\\b`).test(src) ||
+  new RegExp(`export\\s+(async\\s+)?(function\\*?|const|let|var|class)\\s+${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(src) ||
   [...src.matchAll(/export\s*\{([^}]*)\}/g)].some(m => m[1].split(',').some(x => x.trim().split(/\s+as\s+/).at(-1) === name));
 
 test('импорты между модулями web/ сходятся с экспортами', () => {

@@ -1,145 +1,144 @@
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a></p>
+
 <p align="center">
-  <img src="docs/media/hero.png" alt="Chess Coach: разбор партии на компьютере и план тренировки на телефоне" width="100%">
+  <img src="docs/media/en/hero.png" alt="Chess Coach: game review on a computer and a training plan on a phone" width="100%">
 </p>
 
 <h1 align="center">Chess Coach</h1>
 
 <p align="center">
-  <b>Личный шахматный тренер, который живёт на твоём компьютере.</b><br>
-  Разбирает твои партии с chess.com и Lichess движком Stockfish 19, объясняет ошибки словами<br>
-  и каждый день собирает из них тренировку на 10–15 минут.
+  <b>A personal chess coach that lives on your computer.</b><br>
+  It reviews your chess.com and Lichess games with Stockfish 19, explains your mistakes in plain words<br>
+  and turns them into a 10–15 minute training session every day.
 </p>
 
 <p align="center">
-  <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.exe"><img alt="Скачать ChessCoach.exe для Windows" src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-ChessCoach.exe-0d0d0e?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://chesscoach-31r.pages.dev/"><img alt="Открыть в браузере" src="https://img.shields.io/badge/%D0%9E%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C-%D0%B2%20%D0%B1%D1%80%D0%B0%D1%83%D0%B7%D0%B5%D1%80%D0%B5-1fd3bd?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
-  <a href="docs/ios-install.md"><img alt="Поставить на iPhone" src="https://img.shields.io/badge/iPhone-%D1%83%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BA%D0%B0-ffffff?style=for-the-badge&logo=apple&logoColor=black"></a>
+  <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.exe"><img alt="Download ChessCoach.exe for Windows" src="https://img.shields.io/badge/Download-ChessCoach.exe-0d0d0e?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://chesscoach-31r.pages.dev/"><img alt="Open in the browser" src="https://img.shields.io/badge/Open-in%20the%20browser-1fd3bd?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
+  <a href="docs/ios-install.md"><img alt="Install on iPhone" src="https://img.shields.io/badge/iPhone-install-ffffff?style=for-the-badge&logo=apple&logoColor=black"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/makquella/chesscoach/releases/latest"><img alt="Последняя версия" src="https://img.shields.io/github/v/release/makquella/chesscoach?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=0d0d0e"></a>
-  <a href="https://github.com/makquella/chesscoach/actions/workflows/test.yml"><img alt="Тесты" src="https://github.com/makquella/chesscoach/actions/workflows/test.yml/badge.svg"></a>
-  <a href="LICENSE"><img alt="Лицензия GPL v3" src="https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-GPL%20v3-0d0d0e"></a>
-  <img alt="Windows 10 и 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0d0d0e?logo=windows">
+  <a href="https://github.com/makquella/chesscoach/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/makquella/chesscoach?label=version&color=0d0d0e"></a>
+  <a href="https://github.com/makquella/chesscoach/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/makquella/chesscoach/actions/workflows/test.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-0d0d0e"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0d0d0e?logo=windows">
 </p>
 
 ---
 
 <p align="center">
-  <img src="docs/media/review.gif" alt="Разбор партии: ход за ходом до бриллиантовой жертвы" width="100%">
+  <img src="docs/media/en/review.gif" alt="Game review: move by move up to a brilliant sacrifice" width="100%">
 </p>
 
-## Почему Chess Coach
+## Why Chess Coach
 
-Обычный разбор говорит, где ты ошибся. Chess Coach объясняет, **почему**, и не даёт забыть: ошибка из партии через день возвращается к тебе задачей.
+A regular game review tells you where you went wrong. Chess Coach explains **why**, and doesn't let you forget: a mistake from your game comes back to you as a puzzle a day later.
 
-| | Chess Coach | Разбор партии на chess.com |
+| | Chess Coach | Game Review on chess.com |
 |---|---|---|
-| Сколько партий можно разобрать | **Все**, сколько угодно | Бесплатно 1 полный разбор в день, без ограничений на тарифах Platinum и Diamond [¹](#источники) |
-| Цена | **Бесплатно**, открытый код | Безлимит только по подписке |
-| Где считается | **На твоём компьютере**, Stockfish 19 работает и без интернета | На серверах chess.com |
-| Где хранятся партии | В папке на твоём диске, без аккаунта | В аккаунте chess.com |
+| How many games you can review | **All of them**, as many as you like | 1 full Game Review per day for free, unlimited on Platinum and Diamond [¹](#sources) |
+| Price | **Free**, open source | Unlimited only with a subscription |
+| Where the analysis runs | **On your computer**, Stockfish 19 works offline too | On chess.com servers |
+| Where your games are kept | In a folder on your disk, no account | In your chess.com account |
 
-## Что внутри
+## What's inside
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/today.png" alt="Экран «Сегодня»"></td>
-    <td width="50%"><img src="docs/media/review.png" alt="Разбор партии"></td>
+    <td width="50%"><img src="docs/media/en/today.png" alt="The Today screen"></td>
+    <td width="50%"><img src="docs/media/en/review.png" alt="Game review"></td>
   </tr>
   <tr>
-    <td><b>Сегодня.</b> План на 10–15 минут из твоих же партий: тактика на темы, где ты теряешь больше всего, свои ошибки, вариант дебюта и концовка.</td>
-    <td><b>Разбор.</b> Классы ходов от бриллиантов до зевков, график перевеса, текст тренера про вилки, связки и снятую защиту, а нейросеть Maia показывает, какая доля игроков твоего уровня нашла бы этот ход.</td>
+    <td><b>Today.</b> A 10–15 minute plan built from your own games: tactics on the themes where you lose the most, your own mistakes, an opening line and an endgame.</td>
+    <td><b>Review.</b> Move classifications from Brilliant to Blunder, an evaluation graph, coach explanations of forks, pins and removed defenders, and the Maia neural network shows what share of players at your level would find the move.</td>
   </tr>
   <tr>
-    <td><img src="docs/media/openings.png" alt="Дебюты"></td>
-    <td><img src="docs/media/train.png" alt="Тактика"></td>
+    <td><img src="docs/media/en/openings.png" alt="Openings"></td>
+    <td><img src="docs/media/en/train.png" alt="Tactics"></td>
   </tr>
   <tr>
-    <td><b>Дебюты.</b> 15 дебютов с повторением по дням и твой собственный репертуар: где именно в дебюте уходят очки.</td>
-    <td><b>Тактика.</b> 13 659 задач из открытой базы Lichess по 18 темам, подобранных под твой рейтинг и твои слабые места.</td>
+    <td><b>Openings.</b> 15 openings with spaced repetition and your own repertoire: exactly where in the opening you lose points.</td>
+    <td><b>Tactics.</b> 13,659 puzzles from the open Lichess database across 18 themes, matched to your rating and your weak spots.</td>
   </tr>
   <tr>
-    <td><img src="docs/media/endings.png" alt="Эндшпили"></td>
-    <td><img src="docs/media/progress.png" alt="Прогресс"></td>
+    <td><img src="docs/media/en/endings.png" alt="Endgames"></td>
+    <td><img src="docs/media/en/progress.png" alt="Progress"></td>
   </tr>
   <tr>
-    <td><b>Эндшпили.</b> 26 учебных концовок, сверенных с таблицами Syzygy, и позиции из твоих партий, где ты не дожал перевес.</td>
-    <td><b>Прогресс.</b> Точность по партиям, над чем работать в первую очередь, цель на неделю и разбор времени по часам.</td>
+    <td><b>Endgames.</b> 26 practice endgames checked against Syzygy tablebases, plus positions from your games where you didn't convert the advantage.</td>
+    <td><b>Progress.</b> Accuracy by game, what to work on first, a weekly goal and a breakdown of your clock usage.</td>
   </tr>
   <tr>
-    <td><img src="docs/media/play.png" alt="Игра против Maia"></td>
-    <td><img src="docs/media/library.png" alt="Список партий"></td>
+    <td><img src="docs/media/en/play.png" alt="Playing against Maia"></td>
+    <td><img src="docs/media/en/library.png" alt="Game list"></td>
   </tr>
   <tr>
-    <td><b>Игра против Maia.</b> Соперник уровня 1100–1900, который ошибается как живой человек, с часами и подготовкой к конкретному сопернику.</td>
-    <td><b>Партии.</b> Новые партии с chess.com и Lichess забираются и разбираются сами, в фоне. Кнопка «Разобрать все» для нового компьютера.</td>
+    <td><b>Play against Maia.</b> An opponent rated 1100–1900 that makes mistakes like a real person, with a clock and prep for a specific opponent.</td>
+    <td><b>Games.</b> New games from chess.com and Lichess are fetched and analyzed on their own in the background. “Refresh” picks up the game you just played, and “Analyze all” is there for a new computer.</td>
   </tr>
 </table>
 
 <p align="center">
-  <img src="docs/media/tour.gif" alt="Экраны программы по очереди" width="100%">
+  <img src="docs/media/en/tour.gif" alt="The app's screens one after another" width="100%">
 </p>
 
-### Светлая и тёмная тема
+### Light and dark theme
 
-<p align="center"><img src="docs/media/themes.png" alt="Одна и та же программа в светлой и тёмной теме" width="100%"></p>
+<p align="center"><img src="docs/media/en/themes.png" alt="The same app in the light and dark theme" width="100%"></p>
 
-### На телефоне
+### On your phone
 
-Тот же тренер работает [в браузере](https://chesscoach-31r.pages.dev/) и [приложением на iPhone](docs/ios-install.md): Stockfish считает прямо на телефоне, а главные разделы под рукой во вкладках внизу экрана, как в обычных приложениях iPhone.
+The same coach works [in the browser](https://chesscoach-31r.pages.dev/) and [as an iPhone app](docs/ios-install.md): Stockfish runs right on the phone, and the main sections sit in tabs at the bottom of the screen, like in any iPhone app.
 
-<p align="center"><img src="docs/media/phone.png" alt="«Сегодня», разбор и меню «Ещё» на iPhone" width="100%"></p>
+<p align="center"><img src="docs/media/en/phone.png" alt="Today, game review and the More menu on iPhone" width="100%"></p>
 
-## Установка
+## Installation
 
-1. Скачай [ChessCoach.exe](https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.exe). Это один файл, установка не нужна.
-2. Запусти его и впиши ник на chess.com или Lichess. Пароль не нужен: партии там открыты всем.
-3. Подожди, пока разберутся последние партии, и открой «Сегодня».
+1. Download [ChessCoach.exe](https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.exe). It's a single file, no installation needed.
+2. Run it and enter your chess.com or Lichess username. No password needed: games there are public.
+3. Wait for your latest games to be analyzed, and open “Today”.
 
-Нужен Windows 10 или 11. Новые версии программа ставит сама.
+Requires Windows 10 or 11. The app installs new versions on its own. The interface is in English, or in Russian if your system is set to Russian, Ukrainian, Belarusian or Kazakh; you can switch the language in Settings.
 
 > [!NOTE]
-> Файл пока не подписан, поэтому при первом запуске Windows может показать окно «Система Windows защитила ваш компьютер». Нажми «Подробнее», потом «Выполнить в любом случае». Каждый релиз собирается из этого репозитория в [GitHub Actions](https://github.com/makquella/chesscoach/actions/workflows/release.yml), а его SHA-256 виден на странице релиза.
+> The file isn't signed yet, so on the first launch Windows may show “Windows protected your PC”. Click “More info”, then “Run anyway”. Every release is built from this repository in [GitHub Actions](https://github.com/makquella/chesscoach/actions/workflows/release.yml), and its SHA-256 is shown on the release page.
 
-## Приватность
+## Privacy
 
-Партии, разборы и прогресс лежат в папке `%USERPROFILE%\ChessCoach` на твоём компьютере. В интернет программа ходит только за партиями по нику, к api.chess.com и lichess.org, и только читает. Если в настройках включить ИИ-тренера (по умолчанию он выключен), вопрос вместе с позицией уходит на адрес, который ты сам там укажешь: OpenAI API или свой Ollama.
+Your games, analyses and progress are kept in the `%USERPROFILE%\ChessCoach` folder on your computer. The app only goes online to fetch games by username from api.chess.com and lichess.org, and it only reads. If you turn on the AI coach in Settings (it's off by default), your question and the position are sent to the address you enter there: the OpenAI API or your own Ollama.
 
-## Лицензия
+## License
 
-Chess Coach распространяется под [GNU GPL v3](LICENSE): код можно читать, менять и раздавать, если вместе с программой отдаёшь её исходный код.
+Chess Coach is distributed under the [GNU GPL v3](LICENSE): you can read, change and share the code, as long as you share the source code along with the app.
 
-Внутри работают чужие открытые проекты, спасибо им:
+It's built on other open projects, thank you to them:
 
-- [Stockfish](https://stockfishchess.org) 19, лучший шахматный движок, GPL v3.
-- [Lc0](https://lczero.org) и нейросети [Maia](https://www.maiachess.com) от CSSLab, GPL v3.
-- Доска [chessground](https://github.com/lichess-org/chessground) и фигуры mpchess (Maxime Chupin), GPL v3; правила [chess.js](https://github.com/jhlywa/chess.js), BSD-2.
-- Задачи и дебюты из открытых баз Lichess, CC0; ONNX Runtime и mimalloc, MIT; шрифты Unbounded и Golos Text, OFL; звуки доски 344 Audio из набора Sonniss GDC 2023.
+- [Stockfish](https://stockfishchess.org) 19, the strongest chess engine, GPL v3.
+- [Lc0](https://lczero.org) and the [Maia](https://www.maiachess.com) neural networks by CSSLab, GPL v3.
+- The [chessground](https://github.com/lichess-org/chessground) board and mpchess pieces (Maxime Chupin), GPL v3; [chess.js](https://github.com/jhlywa/chess.js) rules, BSD-2.
+- Puzzles and openings from the open Lichess databases, CC0; ONNX Runtime and mimalloc, MIT; Unbounded and Golos Text fonts, OFL; board sounds by 344 Audio from the Sonniss GDC 2023 bundle.
 
-Тексты всех лицензий лежат в [vendor/licenses](vendor/licenses) и в программе: «Настройки» → «О программе и лицензии».
+All license texts are in [vendor/licenses](vendor/licenses) and in the app: Settings → About and license.
 
 <details>
-<summary><b>Для разработчиков</b></summary>
+<summary><b>For developers</b></summary>
 
-- Как устроена разработка, проверки и выпуск: [docs/development.md](docs/development.md).
-- `ChessCoach.exe` собирается сам после каждого слияния в `main` и выкладывается в [Releases](https://github.com/makquella/chesscoach/releases/latest). Веб-версия собирается из `main` на Cloudflare Pages.
-- `build.ps1` — сборка встроенным в Windows компилятором C#.
-- `host/` — окно и запуск движка, `web/` — интерфейс, `web/core.js` — правила оценки ходов.
-- `web/explain.js` — тренер: ищет вилки, связки, снятую защиту и другие причины ошибок и пишет о них текст.
-- `web/maia.js` — нейросети Maia (уровни 1100–1900) через Lc0. Видеокарта или процессор выбирается в настройках.
-- `web/tactics.js` и `web/tactics.txt` — задачи на тактику из открытой базы Lichess (CC0).
-- `web/time.js` — разбор времени по часам из партий chess.com.
-- `web/lichess.js` — партии с Lichess за последние два месяца.
-- `web/sound.js` и `web/sound/` — звуки доски.
-- `web/openings.js` — дебюты для тренировки, ходы ученика проверены Stockfish. `web/endgames.js` — учебные эндшпили.
-- `tools/book.js` — как получен `web/book.json` из `vendor/openings.tsv`.
-- `tools/bench/` — замеры скорости и качества разбора и запуска.
-- `tools/shots/` — откуда картинки в этом README: демо-партии с выдуманными никами, съёмка настоящего exe в GitHub Actions (workflow «Скриншоты») и сборка мокапов.
-- Темы «Белые» и «Чёрные»: цвет в интерфейсе только у оценки хода, токены в начале `web/style.css`.
+- How development, checks and releases work: [docs/development.md](docs/development.md) (in Russian).
+- `ChessCoach.exe` builds itself after every merge to `main` and is published in [Releases](https://github.com/makquella/chesscoach/releases/latest). The web version is built from `main` on Cloudflare Pages.
+- `build.ps1` builds the app with the C# compiler that ships with Windows.
+- `host/` is the window and the engine launcher, `web/` is the interface, `web/core.js` holds the move evaluation rules.
+- `web/explain.js` is the coach: it finds forks, pins, removed defenders and other causes of mistakes and writes about them.
+- `web/i18n.js` and `web/i18n/en.js` are the English translation. Strings in the code are written in Russian and wrapped in `$t`; `node tools/i18n/keys.mjs` lists the ones still missing a translation.
+- `web/maia.js` runs the Maia networks (levels 1100–1900) through Lc0. GPU or CPU is chosen in Settings.
+- `web/tactics.js` and `web/tactics.txt` are tactics puzzles from the open Lichess database (CC0).
+- `web/time.js` analyzes clock usage from chess.com games.
+- `web/lichess.js` fetches Lichess games from the last two months.
+- `web/openings.js` holds the training openings, with the student's moves checked by Stockfish. `web/endgames.js` holds the practice endgames.
+- `tools/shots/` is where the pictures in this README come from: demo games with made-up usernames, screenshots of the real exe in GitHub Actions (the “Скриншоты” workflow, `--lang en` for English) and mockup assembly.
 
 </details>
 
-## Источники
+## Sources
 
-¹ [Premium plans on Chess.com](https://support.chess.com/en/articles/8562418): у бесплатного аккаунта «1 full game review analysis per day», безлимит на Platinum и Diamond. Проверено 28 декабря 2026.
+¹ [Premium plans on Chess.com](https://support.chess.com/en/articles/8562418): a free account gets “1 full game review analysis per day”, unlimited on Platinum and Diamond. Checked on December 28, 2026.

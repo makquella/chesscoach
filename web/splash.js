@@ -1,6 +1,7 @@
 // Заставка при запуске (только Windows): конь обходит доску 8×8 и по клетке собирает логотип, а когда интерфейс готов,
 // логотип улетает на своё место в шапке. Подключает её theme.js, сайт и iPhone этот файл не загружают.
 // Движение идёт только через transform и opacity: его ведёт видеопроцесс, и расчёты в основном потоке его не останавливают.
+import { $t } from './i18n.js';
 
 export const MIN_MS = 1000; // меньше этого заставку не показываем: иначе она мелькнёт
 const FLY = 460, FADE = 240;
@@ -35,7 +36,7 @@ function show() {
   const by = cells().sort((a, b) => a.sq - b.sq);
   box = document.createElement('div');
   box.id = 'splash';
-  box.innerHTML = `<div class="spl-bg"></div><div class="spl-in"><div class="spl-t"><div class="spl-b"></div>
+  box.innerHTML = $t`<div class="spl-bg"></div><div class="spl-in"><div class="spl-t"><div class="spl-b"></div>
     <div class="spl-c">${by.map(c => `<i style="--n:${c.n};--x:${c.dx * 100}%;--y:${c.dy * 100}%"><span>${knight(FROM + c.x * CELL, FROM + c.y * CELL, CELL)}</span></i>`).join('')}</div>
     <div class="spl-w">${knight(FROM, FROM, SIDE)}</div></div>
     <b>Chess Coach</b><p id="spl-note" role="status">Загружаю партии</p></div>`;
