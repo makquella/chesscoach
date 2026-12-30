@@ -3,6 +3,7 @@
 //   ./build.ps1; node tools/shots/shots.mjs --out shots [--lang en]
 // В папке --out: *.png (1440×900, вдвое плотнее экрана) и кадры гифок в film-*/ с временем кадра в имени.
 // Снимки телефона делает phone.mjs в WebKit, мокапы и гифки собирает tools/shots/compose.py.
+import './lang.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

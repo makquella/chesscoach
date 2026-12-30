@@ -3,6 +3,7 @@
 // Заодно проверяет, что ни один экран не вылезает за край по ширине.
 //   npm i playwright && npx playwright install webkit
 //   node tools/shots/phone.mjs --out shots [--lang en]
+import './lang.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

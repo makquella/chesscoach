@@ -37,3 +37,7 @@ test('контроль времени и виды партий', () => {
   assert.equal(Ch.KIND.blitz, 'Blitz');
   assert.equal(Ch.tcText('1/86400'), '1 d per move');
 });
+
+test('фигурки ставятся только в записи хода, а не в английских словах', () => {
+  assert.equal(C.fig('Black plays Nf3, Rook endings, e8=Q'), 'Black plays ♘f3, Rook endings, e8=♕');
+});

@@ -190,7 +190,15 @@ function openBoard(fen = DEFAULT_POSITION) {
   cur = { id: 'free' + Math.random(), free: true, white: $t('Белые'), black: $t('Чёрные'), start: fen, moves: [], result: '*' };
   ply = 0; vari = { base: 0, line: [], idx: 0 }; flip = fen.split(' ')[1] === 'b'; go('review');
 }
+// Разбор сохранён на другом языке: тексты тренера пересобираются из сохранённых оценок, движок не нужен.
+// У жертв пропадает только строчка про ответ соперника, которую считал движок.
+function relang(g) {
+  const an = g?.an;
+  if (!an?.ev || (an.lang || 'ru') === LANG || !Object.keys(book).length) return;
+  try { C.finish(g, an.ev, book).notes.forEach((n, i) => { if (an.notes[i]) an.notes[i].text = n.text; }); an.lang = LANG; saveGame(g); } catch { /* оставим как было */ }
+}
 function openGame(g, at = 0) {
+  relang(g);
   cur = g; ply = at; vari = null; flip = g.hero === 'b'; follow = !g.an && !at;
   if (g.fresh) { g.fresh = false; save(); }
   if (!g.an && running?.id !== g.id) {
@@ -318,7 +326,7 @@ async function runQueue() {
           if (running.stop) { ev = null; break; }
           if (r?.length) C.explainSac(n, mvs[i].after, r[0]);
         }
-        if (ev && !running.stop) { g.an = { ...an, preset: db.preset }; lastDone = g; saveGame(g); save(); }
+        if (ev && !running.stop) { g.an = { ...an, preset: db.preset, lang: LANG }; lastDone = g; saveGame(g); save(); }
       }
     } catch (e) { stopRunning(); console.error(e); toast($t('Ошибка анализа: ') + e.message); }
     clearAnalysisUi();
@@ -1146,7 +1154,7 @@ function renderMist() {
     main.innerHTML = `<div class="blank"><h1>${all.length ? $t('На сегодня всё') : $t('Ошибок пока нет')}</h1><p class="mut">${all.length ? $t`Следующее повторение: ${new Date(next).toLocaleString(LOC, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.` : $t('Задания собираются из твоих ошибок. Разбери свою партию, и здесь появятся позиции, где был ход лучше.')}</p><button class="btn pri" id="tolib">${all.length ? $t('К задачам') : $t('К партиям')}</button></div>`;
     $('#tolib').onclick = () => go(all.length ? 'train' : 'library'); return;
   }
-  const p = due[0], m = C.replay(p.g)[p.i], me = m.color;
+  const p = due[0]; relang(p.g); const m = C.replay(p.g)[p.i], me = m.color;
   tr = { p, m, me, tried: false, done: false, back() { ask(); resetTrain(); } };
   main.innerHTML = $t`<div class="play nobar"><div class="board" id="board"></div>
   <section class="side"><div class="pl"><button id="back" class="bk">${ico('prev')}Тактика</button><span class="sp"></span><span>Свои ошибки</span></div><div class="slab tall" id="coach" aria-live="polite"></div>

@@ -855,7 +855,7 @@ export default {
  "Принятый": "Accepted",
  "Славянская защита": "Slav Defense",
  "Контргамбит Альбина": "Albin Countergambit",
- "Ответ e5 на e4": "Meeting 1.e4 with ...e5",
+ "Ответ e5 на e4": "1...e5 against 1.e4",
  "Честная борьба за центр. Здесь собраны ответы на всё, что чаще всего играют белые, включая ранний выход ферзя.": "An honest fight for the center. Here are answers to everything White plays most often, including an early queen sortie.",
  "развивает коня и нападает на пешку e4": "develops the knight and attacks the e4 pawn",
  "спрашивает слона, что он будет делать": "asks the bishop what it is going to do",

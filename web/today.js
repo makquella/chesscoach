@@ -61,7 +61,7 @@ export function renderToday() {
   const items = [
     { k: 't', name: $t('Задачи на тактику'), sub: top ? $t`Чаще других будет тема «${T.KINDS[top].name.toLowerCase()}»: на ней ты теряешь больше всего.` : $t`Под твой рейтинг в задачах, сейчас это ${tac().r}.`, min: 5, draw: el => example(el, top || 'f') },
     { k: 'm', name: $t('Свои ошибки'), sub: $t('Позиции из твоих партий, где был ход лучше.'), min: need('m'), draw: el => mini(el, mist ? C.replay(mist.g)[mist.i].before : DEFAULT_POSITION, mist?.g.hero) },
-    { k: 'o', name: c.name, sub: $t`Дебют за ${c.side === 'w' ? $t('белых') : $t('чёрных')}: ${c.lines[k].name.toLowerCase()}.`, min: 2, draw: el => mini(el, lineMv(c.lines[k]).at(-1).after, c.side) },
+    { k: 'o', name: c.name, sub: $t`Дебют за ${c.side === 'w' ? $t('белых') : $t('чёрных')}: ${isEn ? c.lines[k].name : c.lines[k].name.toLowerCase()}.`, min: 2, draw: el => mini(el, lineMv(c.lines[k]).at(-1).after, c.side) },
     { k: 'e', name: e.own ? $t('Концовка из твоей партии') : e.name, sub: e.own ? e.name + '. ' + goalText(e) + $t(' в этот раз.') : $t`Эндшпиль: ${goalText(e).toLowerCase()} против Stockfish.`, min: 3, draw: el => mini(el, egFen(e), egFen(e).split(' ')[1]) },
   ].filter(x => need(x.k));
   const left = items.filter(x => did(x.k) < need(x.k)), next = left[0], any = items.some(x => did(x.k)), min = left.reduce((s, x) => s + Math.ceil(x.min * (1 - did(x.k) / need(x.k))), 0);

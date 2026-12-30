@@ -4,7 +4,8 @@ import { $t, isEn } from './i18n.js';
 
 export const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 export const FIG = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' };
-export const fig = san => san.replace(/[KQRBN]/g, c => FIG[c]);
+// Только буква фигуры в записи хода (Nf3, Qxd5, Rae1, e8=Q), а не заглавная буква слова вроде Black или Rook.
+export const fig = san => san.replace(/[KQRBN](?=[a-h]?[1-8]?x?[a-h][1-8])|(?<==)[QRBN]/g, c => FIG[c]);
 export const uciMove = u => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
 export const gainOf = m => (m.captured ? VAL[m.captured] : 0) + (m.promotion ? VAL[m.promotion] - 1 : 0);
 // Размен на поле: сколько выигрывает сторона с ходом (с учётом связок — ходы только легальные).

@@ -22,7 +22,7 @@ export function makeDemoDb(dir, theme = 'white') {
     // Даты сдвигаем к сегодняшнему дню: партии будто сыграны за последние недели.
     const ts = now - i * 0.7 * 864e5 - 3600e3;
     const g = { ...s, hero: s.white === HERO ? 'w' : 'b', ts, added: ts, date: dayKey(new Date(ts)), fresh: i < 2 };
-    const an = { ...C.finish(s, evOf(r), book), preset: 'normal' };
+    const an = { ...C.finish(s, evOf(r), book), preset: 'normal', lang: globalThis.CC_LANG || 'ru' };
     const lv = x => nearest(adjustRating(+x || 1500, true));
     an.mz = { w: lv(g.we || g.be), b: lv(g.be || g.we) };
     fs.writeFileSync(path.join(dir, 'games', g.id + '.json'), JSON.stringify(an));
