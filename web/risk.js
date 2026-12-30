@@ -2,18 +2,19 @@
 // По разобранным партиям считаем частоту серьёзных ошибок в каждой ситуации и сравниваем с твоей средней.
 import * as C from './core.js';
 import * as Tm from './time.js';
+import { $t, isEn } from './i18n.js';
 
 export const MIN_N = 15;     // ходов в ситуации, чтобы о ней говорить
 export const MIN_RR = 1.3;   // во сколько раз чаще обычного — уже риск
 
 export const LABEL = {
-  'ph:0': 'в дебюте', 'ph:1': 'в миттельшпиле', 'ph:2': 'в эндшпиле',
-  reply: 'сразу после взятия или шаха соперника',
-  low: 'когда на часах почти не осталось времени',
-  fast: 'когда ходишь быстро, хотя время есть',
-  only: 'когда хороший ход только один',
-  ahead: 'когда у тебя большой перевес',
-  behind: 'когда ты проигрываешь',
+  'ph:0': $t('в дебюте'), 'ph:1': $t('в миттельшпиле'), 'ph:2': $t('в эндшпиле'),
+  reply: $t('сразу после взятия или шаха соперника'),
+  low: $t('когда на часах почти не осталось времени'),
+  fast: $t('когда ходишь быстро, хотя время есть'),
+  only: $t('когда хороший ход только один'),
+  ahead: $t('когда у тебя большой перевес'),
+  behind: $t('когда ты проигрываешь'),
 };
 
 // Ситуации каждого своего хода в партии: [{ keys, bad }].
@@ -64,7 +65,7 @@ export function liveKeys({ fen, last, ply, left, tc }) {
 export function warn(prof, keys) {
   if (!prof) return null;
   const r = prof.risky.find(x => keys.includes(x.key));
-  return r ? `Осторожно: ${r.label} ты ошибаешься в ${times(r.rr)} чаще обычного.` : null;
+  return r ? $t`Осторожно: ${r.label} ты ошибаешься в ${times(r.rr)} чаще обычного.` : null;
 }
 
-export const times = rr => `${rr.toFixed(1).replace('.', ',')} раза`;
+export const times = rr => isEn ? rr.toFixed(1) + '×' : rr.toFixed(1).replace('.', ',') + ' раза';

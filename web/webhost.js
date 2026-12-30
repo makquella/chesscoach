@@ -1,6 +1,7 @@
 // Оболочка для обычного браузера (Safari на iPhone, Chrome): те же сообщения, что у WebView2 в host/Program.cs.
 // Данные — в IndexedDB, Stockfish — WASM в воркере, chess.com и Lichess — напрямую (их API разрешают CORS).
-export const NO_MAIA = 'Maia работает только в программе для Windows';
+import { $t } from './i18n.js';
+export const NO_MAIA = $t('Maia работает только в программе для Windows');
 // Многопоточный Stockfish нужен SharedArrayBuffer, а он есть только при COOP/COEP (web/_headers). Иначе — однопоточный.
 const SF1 = 'sf/stockfish-19-lite-single.js', SFN = 'sf/stockfish-19-lite.js';
 const CORES = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
@@ -72,7 +73,7 @@ function engine() {
   w.onerror = e => {
     e.preventDefault?.(); if (sf !== w) return;
     if (mt && wait) { clearTimeout(wait); wait = 0; return drop(); }
-    multi = false; w.terminate(); sf = null; reply('enginefail ' + (e.message || 'Stockfish не запустился'));
+    multi = false; w.terminate(); sf = null; reply('enginefail ' + (e.message || $t('Stockfish не запустился')));
   };
 }
 function uci(c) {
@@ -84,7 +85,7 @@ function uci(c) {
 async function get(tag, id, url, ok, headers) {
   let r;
   try {
-    if (!ok) throw new Error('неверный запрос');
+    if (!ok) throw new Error($t('неверный запрос'));
     // no-cache: браузер переспрашивает сервер, иначе только что сыгранная партия может не прийти из его кэша.
     const res = await fetch(url, { headers, cache: 'no-cache' });
     r = res.status + ' ' + (res.ok ? await res.text() : '');
@@ -105,7 +106,7 @@ async function postAi(arg) {
   const id = arg.slice(0, i1), url = arg.slice(i1 + 1, i2), authB64 = arg.slice(i2 + 1, i3), body = arg.slice(i3 + 1);
   let r;
   try {
-    if (!isAllowedAiUrl(url)) throw new Error('разрешены только https:// или http://localhost');
+    if (!isAllowedAiUrl(url)) throw new Error($t('разрешены только https:// или http://localhost'));
     const headers = { 'Content-Type': 'application/json' };
     if (authB64 !== '-') {
       const bytes = Uint8Array.from(atob(authB64), c => c.charCodeAt(0));

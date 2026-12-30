@@ -31,6 +31,8 @@ jobs:
           foreach ($r in 'HKLM:','HKCU:') { $k="$r\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"; New-Item -Force $k | Out-Null; Set-ItemProperty $k 'ChessCoach.exe' '--remote-debugging-port=9334 --force-prefers-no-reduced-motion' }
       - name: Съёмка
         run: node tools/shots/shots.mjs --out shots
+      - name: Съёмка на английском
+        run: node tools/shots/shots.mjs --out shots/en --lang en
       - name: Замер заставки
         run: node tools/bench/splash-trace.mjs --runs 3
       - uses: actions/upload-artifact@v4
@@ -50,6 +52,8 @@ jobs:
         run: npm i --no-save playwright@1 && npx playwright install --with-deps webkit
       - name: Съёмка
         run: node tools/shots/phone.mjs --out shots
+      - name: Съёмка на английском
+        run: node tools/shots/phone.mjs --out shots/en --lang en
       - name: Кнопка «Обновить»
         run: node tools/shots/sync.mjs --out shots
       - uses: actions/upload-artifact@v4

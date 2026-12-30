@@ -2,7 +2,7 @@
 // Отступы под вырез и полоску «Домой» подставляются такими же, как на iPhone 15 (59 и 34 px).
 // Заодно проверяет, что ни один экран не вылезает за край по ширине.
 //   npm i playwright && npx playwright install webkit
-//   node tools/shots/phone.mjs --out shots
+//   node tools/shots/phone.mjs --out shots [--lang en]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +14,7 @@ import * as C from '../../web/core.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'), WEB = path.join(ROOT, 'web');
 const opt = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; };
-const OUT = path.resolve(opt('out', 'shots')), PORT = 8765;
+const OUT = path.resolve(opt('out', 'shots')), PORT = 8765, LANG = opt('lang', 'ru');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const W = 393, H = 852, TOP = 59, BOTTOM = 34;
 fs.mkdirSync(OUT, { recursive: true });
@@ -66,6 +66,7 @@ async function session(theme) {
   const p = await ctx.newPage();
   p.on('pageerror', e => console.log('ошибка на странице:', e.message));
   await p.goto(`http://127.0.0.1:${PORT}/__seed.html`); await p.waitForFunction(() => document.title === 'seeded');
+  await p.addInitScript(l => { try { localStorage.setItem('cc-lang', l); } catch { /* нет хранилища */ } }, LANG);
   // Отступы iPhone: страница ставит их через env(safe-area-inset-*), а вне iPhone они нулевые.
   await p.addInitScript(([t, b]) => addEventListener('DOMContentLoaded', () => {
     const st = document.createElement('style');

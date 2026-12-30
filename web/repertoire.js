@@ -2,6 +2,7 @@
 import { Chess } from './lib/chess.js';
 import * as C from './core.js';
 import { sliced, drain } from './idle.js';
+import { $t, isEn } from './i18n.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
 const TREE = 12;   // сколько полуходов в дереве
@@ -65,7 +66,7 @@ export function exportTreePgn(tree, side = 'w', maxDepth = TREE, maxKids = 3) {
     const label = (k, forceNum) => {
       const pct = k.f ? Math.round(100 * k.s / k.f) + '%' : '—';
       const mv = (isW ? `${num}. ` : forceNum ? `${num}... ` : '') + k.san;
-      return `${mv} {${k.n} игр, ${pct}}`;
+      return $t`${mv} {${k.n} игр, ${pct}}`;
     };
     const [main, ...alts] = kids;
     let s = label(main, true);
@@ -135,8 +136,8 @@ export const due = () => holes().filter(h => state(h) === 'due').sort((a, b) => 
 
 function blurb(h) {
   const { rich, plural } = H, fig = s => rich(C.fig(s));
-  const pre = h.kinds.includes('foe') ? 'Соперник свернул с теории. ' : h.kinds.includes('score') && h.games >= 3 ? 'Частая у тебя линия, а очков в ней мало. ' : '';
-  return `${pre}В ${plural(h.games, 'партии', 'партиях', 'партиях')} ты здесь играл ${fig(h.usual.san)} и терял в среднем ${Math.round(h.avg)}% шансов. Сильнее ${fig(h.bestSan)}.`;
+  const pre = h.kinds.includes('foe') ? $t('Соперник свернул с теории. ') : h.kinds.includes('score') && h.games >= 3 ? $t('Частая у тебя линия, а очков в ней мало. ') : '';
+  return $t`${pre}В ${isEn ? plural(h.games, 'game', '', 'games') : plural(h.games, 'партии', 'партиях', 'партиях')} ты здесь играл ${fig(h.usual.san)} и терял в среднем ${Math.round(h.avg)}% шансов. Сильнее ${fig(h.bestSan)}.`;
 }
 
 // Секция для экрана дебютов.
@@ -153,18 +154,18 @@ function treeHtml() {
   const canMaia = !!H.maiaPolicy && !H.maiaDead?.();
   const rows = kids.map(k => {
     const pct = k.f ? Math.round(100 * k.s / k.f) + '%' : '—';
-    const avg = k.mine && k.n ? `потери ${Math.round(k.loss / k.n)}%` : '';
-    return `<button class="tree-row" data-tn="${k.lan}"><b>${rich0(k.san)}</b><span class="mut num">${H.plural(k.n, 'партия', 'партии', 'партий')}</span><span class="num">${pct}</span><span class="mut num">${avg}</span></button>`;
-  }).join('') || '<p class="mut">Дальше ходов в дереве нет.</p>';
+    const avg = k.mine && k.n ? $t`потери ${Math.round(k.loss / k.n)}%` : '';
+    return `<button class="tree-row" data-tn="${k.lan}"><b>${rich0(k.san)}</b><span class="mut num">${H.plural(k.n, $t('партия'), $t('партии'), $t('партий'))}</span><span class="num">${pct}</span><span class="mut num">${avg}</span></button>`;
+  }).join('') || $t('<p class="mut">Дальше ходов в дереве нет.</p>');
   const maiaBox = treeMaia?.key === `${treeSide}:${treePath.join(' ')}` && treeMaia.list?.length
-    ? `<div class="tree-maia"><span class="mut">Ответы людей (Maia):</span> ${treeMaia.list.map(([san, p]) => `<span><b>${rich0(san)}</b> ${Math.round(p)}%</span>`).join('')}</div>` : '';
-  return `<div class="tree">
+    ? $t`<div class="tree-maia"><span class="mut">Ответы людей (Maia):</span> ${treeMaia.list.map(([san, p]) => `<span><b>${rich0(san)}</b> ${Math.round(p)}%</span>`).join('')}</div>` : '';
+  return $t`<div class="tree">
     <div class="hd"><h3>Дерево партий</h3><span class="sp"></span>
       <div class="opt"><button data-ts="w" class="${treeSide === 'w' ? 'on' : ''}">Белыми</button><button data-ts="b" class="${treeSide === 'b' ? 'on' : ''}">Чёрными</button></div>
       <button class="btn" id="treepgn">Экспорт PGN</button>
     </div>
     <div class="tree-crumb"><button data-tb="-1">Начало</button>${crumbs.map((c, i) => `<span>/</span><button data-tb="${i}">${rich0(c.san)}</button>`).join('')}
-      ${canMaia ? '<span class="sp"></span><button class="lnk" id="treemaia">Как отвечают люди</button>' : ''}
+      ${canMaia ? $t('<span class="sp"></span><button class="lnk" id="treemaia">Как отвечают люди</button>') : ''}
     </div>
     ${maiaBox}
     <div class="tree-list">${rows}</div>
@@ -172,10 +173,10 @@ function treeHtml() {
 }
 export function section() {
   const list = holes().slice(0, 6), d = due(), any = H.db().games.some(own);
-  const head = `<div class="hd"><h2>Мой репертуар</h2><span class="sp"></span>${d.length ? `<button class="btn pri" id="rprep">Повторить ${H.plural(d.length, 'позицию', 'позиции', 'позиций')}</button>` : ''}</div>`;
+  const head = $t`<div class="hd"><h2>Мой репертуар</h2><span class="sp"></span>${d.length ? $t`<button class="btn pri" id="rprep">Повторить ${H.plural(d.length, $t('позицию'), $t('позиции'), $t('позиций'))}</button>` : ''}</div>`;
   const treeBlock = any ? treeHtml() : '';
-  if (!list.length) return `<section class="rpt">${head}<p class="mut">${any ? 'В разобранных партиях дебют без дыр: дорогих ошибок в первых ходах нет.' : 'Секция заполнится, когда разберёшь свои партии: здесь появятся позиции из твоих дебютов, где уходят очки.'}</p>${treeBlock}</section>`;
-  return `<section class="rpt">${head}<p class="mut">Позиции из твоих партий, где в дебюте теряется больше всего (отсортировано по ожидаемой отдаче).</p><div class="rpl">${list.map((h, k) => `<div class="rph"><span class="mini"></span><span class="ot"><span class="mv1">${rich0(h.line || 'Начальная позиция')}</span><span>${blurb(h)}</span><span class="rst ${state(h)}">${{ new: 'Новая', due: 'Пора повторить', known: 'Выучена', wait: 'Скоро повтор' }[state(h)]}</span><span class="row" style="gap:8px"><button class="btn" data-rp="${k}">Тренировать</button>${H.sparring ? `<button class="btn" data-rsp="${k}">Сыграть</button>` : ''}</span></span></div>`).join('')}</div>${treeBlock}</section>`;
+  if (!list.length) return `<section class="rpt">${head}<p class="mut">${any ? $t('В разобранных партиях дебют без дыр: дорогих ошибок в первых ходах нет.') : $t('Секция заполнится, когда разберёшь свои партии: здесь появятся позиции из твоих дебютов, где уходят очки.')}</p>${treeBlock}</section>`;
+  return $t`<section class="rpt">${head}<p class="mut">Позиции из твоих партий, где в дебюте теряется больше всего (отсортировано по ожидаемой отдаче).</p><div class="rpl">${list.map((h, k) => $t`<div class="rph"><span class="mini"></span><span class="ot"><span class="mv1">${rich0(h.line || $t('Начальная позиция'))}</span><span>${blurb(h)}</span><span class="rst ${state(h)}">${{ new: $t('Новая'), due: $t('Пора повторить'), known: $t('Выучена'), wait: $t('Скоро повтор') }[state(h)]}</span><span class="row" style="gap:8px"><button class="btn" data-rp="${k}">Тренировать</button>${H.sparring ? $t`<button class="btn" data-rsp="${k}">Сыграть</button>` : ''}</span></span></div>`).join('')}</div>${treeBlock}</section>`;
 }
 const rich0 = s => H.rich(C.fig(s));
 export function bind(root) {
@@ -199,16 +200,16 @@ function bindTree(root, redraw = () => { const el = root.querySelector('.tree');
   const pg = root.querySelector('#treepgn');
   if (pg) pg.onclick = () => {
     const pgn = exportTreePgn(treeOf(), treeSide);
-    if (!pgn) return H.toast?.('Дерево пустое');
-    navigator.clipboard.writeText(pgn).then(() => H.toast?.('PGN дерева скопирован'), () => H.toast?.('Не удалось скопировать PGN'));
+    if (!pgn) return H.toast?.($t('Дерево пустое'));
+    navigator.clipboard.writeText(pgn).then(() => H.toast?.($t('PGN дерева скопирован')), () => H.toast?.($t('Не удалось скопировать PGN')));
   };
   const mp = root.querySelector('#treemaia');
   if (mp) mp.onclick = async () => {
     const key = `${treeSide}:${treePath.join(' ')}`;
-    mp.disabled = true; mp.textContent = 'Считаю…';
+    mp.disabled = true; mp.textContent = $t('Считаю…');
     const pos = 'startpos' + (treePath.length ? ' moves ' + treePath.join(' ') : '');
     const p = await H.maiaPolicy(pos);
-    if (!p?.length) { mp.disabled = false; mp.textContent = 'Недоступно'; return; }
+    if (!p?.length) { mp.disabled = false; mp.textContent = $t('Недоступно'); return; }
     const ch = new Chess();
     for (const u of treePath) { try { ch.move(C.uciMove(u)); } catch { break; } }
     const list = p.slice(0, 4).map(([u, pct]) => {
@@ -224,9 +225,9 @@ const $ = s => H.main.querySelector(s);
 const live = t0 => t === t0 && H.view() === 'openings' && H.main.contains(t0.el);
 export function train(h, queue = []) {
   const { ico, cs, plural, esc } = H, t0 = t = { h, queue, tried: false };
-  H.main.innerHTML = `<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl"><button id="back" class="bk">${ico('prev')}Все дебюты</button><span class="sp"></span><span>Мой репертуар</span></div>
+  H.main.innerHTML = $t`<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl"><button id="back" class="bk">${ico('prev')}Все дебюты</button><span class="sp"></span><span>Мой репертуар</span></div>
   <div class="slab tall" id="coach" aria-live="polite"></div>
-  <div class="task"><div class="row"><b>${cs(h.side)} Ход ${h.side === 'w' ? 'белых' : 'чёрных'}</b><span class="mut">${esc(plural(h.games, 'партия', 'партии', 'партий'))}${queue.length ? `, ещё ${queue.length}` : ''}</span></div><p class="opm">${rich0(h.line || 'Начальная позиция')}</p></div>
+  <div class="task"><div class="row"><b>${cs(h.side)} Ход ${h.side === 'w' ? $t('белых') : $t('чёрных')}</b><span class="mut">${esc(plural(h.games, $t('партия'), $t('партии'), $t('партий')))}${queue.length ? $t`, ещё ${queue.length}` : ''}</span></div><p class="opm">${rich0(h.line || $t('Начальная позиция'))}</p></div>
   <div class="acts" id="acts"></div></section></div>`;
   t0.el = $('#board');
   $('#back').onclick = () => { demo++; t = null; H.back(); };
@@ -236,8 +237,8 @@ export function train(h, queue = []) {
 const reset = t0 => H.setBoard(t0.cg, t0.h.fen, { last: t0.h.last, orient: H.col(t0.h.side) });
 function ask(t0) {
   const h = t0.h;
-  H.slab({ inv: true, big: `<s>${rich0(h.usual.san)}</s>`, label: 'Найди ход сильнее', text: `<p>Так ты играл ${h.usual.n > 1 ? H.plural(h.usual.n, 'раз', 'раза', 'раз') : 'в партии'} и терял в среднем ${Math.round(h.avg)}% шансов на победу.</p>` });
-  $('#acts').innerHTML = '<button id="hint">Подсказка</button><button id="show">Показать ход</button>';
+  H.slab({ inv: true, big: `<s>${rich0(h.usual.san)}</s>`, label: $t('Найди ход сильнее'), text: $t`<p>Так ты играл ${h.usual.n > 1 ? (isEn ? h.usual.n + ' times' : H.plural(h.usual.n, 'раз', 'раза', 'раз')) : $t('в партии')} и терял в среднем ${Math.round(h.avg)}% шансов на победу.</p>` });
+  $('#acts').innerHTML = $t('<button id="hint">Подсказка</button><button id="show">Показать ход</button>');
   $('#hint').onclick = () => { t0.tried = true; t0.cg.setAutoShapes([{ orig: h.best.slice(0, 2), brush: 'best' }]); };
   $('#show').onclick = () => { t0.tried = true; end(t0, false); };
   reset(t0);
@@ -248,14 +249,14 @@ async function move(t0, from, to) {
   if (!u) return reset(t0);
   if (u.lan === h.best) return end(t0, true, u);
   const was = h.moves.find(x => x.lan === u.lan), g = was && H.db().games.find(x => x.id === was.g);
-  if (g?.an) return refute(t0, u, g.an.ev[was.i + 1]?.lines?.[0], 'blunder', 'Так ты и играл');
-  H.slab({ big: rich0(u.san), label: 'Проверяю' }); H.setBoard(t0.cg, u.after, { last: u.lan, orient: H.col(h.side), movable: false });
+  if (g?.an) return refute(t0, u, g.an.ev[was.i + 1]?.lines?.[0], 'blunder', $t('Так ты и играл'));
+  H.slab({ big: rich0(u.san), label: $t('Проверяю') }); H.setBoard(t0.cg, u.after, { last: u.lan, orient: H.col(h.side), movable: false });
   const ch = new Chess(u.after);
   let ev = C.terminal(ch);
   if (!ev) { const r = await H.engine.search({ pos: 'fen ' + u.after, turn: ch.turn(), movetime: 900, live: true, multipv: 1 }).promise; if (!live(t0)) return; if (!r?.length) return ask(t0); ev = r[0]; }
   const loss = C.winFor(h.ev, h.side) - C.winFor(ev, h.side);
   if (loss < 5) return end(t0, true, u);
-  refute(t0, u, ev, loss < 10 ? 'inaccuracy' : 'mistake', 'Не то');
+  refute(t0, u, ev, loss < 10 ? 'inaccuracy' : 'mistake', $t('Не то'));
 }
 // Неверный ход: соперник отвечает прямо на доске.
 function refute(t0, u, ev, cls, label) {
@@ -263,8 +264,8 @@ function refute(t0, u, ev, cls, label) {
   const { rich, setBoard, arrow, badgeShape, sleep } = H, orient = H.col(t0.h.side);
   const line = ev?.pv ? C.punish(u.after, ev.pv, ev.mate != null ? 9 : 5) : [];
   const seq = line.map((x, i) => `<span class="${i % 2 ? '' : 'foe'}">${rich(C.numbered(i ? line[i - 1].fen : u.after, [x.san]).replace(i ? /^\d+… / : /^$/, ''))}</span>`).join('');
-  H.slab({ cls, big: rich0(u.san), label, text: line.length ? `<p>Вот что сделает соперник:</p><div class="seq">${seq}</div>` : '' });
-  $('#acts').innerHTML = `${line.length ? '<button id="again">Показать ещё раз</button>' : ''}<button class="pri" id="retry">Попробовать снова</button>`;
+  H.slab({ cls, big: rich0(u.san), label, text: line.length ? $t`<p>Вот что сделает соперник:</p><div class="seq">${seq}</div>` : '' });
+  $('#acts').innerHTML = $t`${line.length ? $t('<button id="again">Показать ещё раз</button>') : ''}<button class="pri" id="retry">Попробовать снова</button>`;
   const show = async () => {
     const id = ++demo, ok = () => demo === id && live(t0), marks = H.main.querySelectorAll('.seq span');
     marks.forEach(s => s.classList.remove('on'));
@@ -288,9 +289,9 @@ function end(t0, ok, mv) {
   const orient = H.col(h.side), sans = C.numbered(h.fen, C.pvSans(h.fen, h.pv, 6));
   if (mv) H.setBoard(t0.cg, mv.after, { last: mv.lan, orient, movable: false, shapes: [H.badgeShape(mv.to, mv.lan === h.best ? 'best' : 'excellent')] });
   else H.setBoard(t0.cg, h.fen, { last: h.last, orient, movable: false, shapes: [H.arrow(h.best)] });
-  H.slab({ cls: ok ? 'win' : undefined, big: rich0(mv ? mv.san : h.bestSan), label: ok ? 'Верно!' : 'Здесь сильнее', text: `<p>${H.rich(sans)}</p><p class="tipx">${clean ? 'Повторим через ' + plural(INTERVAL[box], 'день', 'дня', 'дней') + '.' : 'Повторим через 10 минут.'}</p>` });
+  H.slab({ cls: ok ? 'win' : undefined, big: rich0(mv ? mv.san : h.bestSan), label: ok ? $t('Верно!') : $t('Здесь сильнее'), text: `<p>${H.rich(sans)}</p><p class="tipx">${clean ? $t('Повторим через ') + plural(INTERVAL[box], $t('день'), $t('дня'), $t('дней')) + '.' : $t('Повторим через 10 минут.')}</p>` });
   const nx = t0.queue[0], g = H.db().games.find(x => x.id === h.usual.g);
-  $('#acts').innerHTML = `${g ? '<button id="og">Открыть партию</button>' : ''}<button class="pri" id="nx">${nx ? 'Следующая позиция' : 'К дебютам'}</button>`;
+  $('#acts').innerHTML = `${g ? $t('<button id="og">Открыть партию</button>') : ''}<button class="pri" id="nx">${nx ? $t('Следующая позиция') : $t('К дебютам')}</button>`;
   if (g) $('#og').onclick = () => { t = null; H.openGame(g, h.usual.i + 1); };
   $('#nx').onclick = () => { if (nx) train(nx, t0.queue.slice(1)); else { t = null; H.back(); } };
   $('#nx').focus({ focusVisible: false });

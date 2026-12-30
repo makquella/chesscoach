@@ -1,4 +1,5 @@
 // Связь с оболочкой и очередь запросов к Stockfish (UCI). Вне WebView2 оболочку заменяет webhost.js.
+import { $t } from './i18n.js';
 const wv = typeof window === 'undefined'
   ? { postMessage() {}, addEventListener() {} }
   : (window.chrome?.webview || (await import('./webhost.js')).default);
@@ -29,12 +30,12 @@ export class Engine {
     this.q = []; this.bq = []; this.main = null; this.workers = []; this.gameGen = 0; this.onError = onError;
     this.idleMs = 150000; this.idleTimer = null;
     host.on('uci', l => this.#line(this.main, l));
-    host.on('exit', () => this.#died(this.main, 'процесс движка завершился'));
+    host.on('exit', () => this.#died(this.main, $t('процесс движка завершился')));
     host.on('enginefail', m => this.#died(this.main, m));
     const idOf = s => { const i = s.indexOf(' '); return [this.workers[+(i < 0 ? s : s.slice(0, i))], i < 0 ? '' : s.slice(i + 1)]; };
     host.on('uciw', s => { const [w, l] = idOf(s); if (l) this.#line(w, l); });
-    host.on('exitw', s => { const [w, m] = idOf(s); this.#died(w, m || 'процесс движка завершился'); });
-    host.on('enginefailw', s => { const [w, m] = idOf(s); this.#died(w, m || 'ошибка запуска движка'); });
+    host.on('exitw', s => { const [w, m] = idOf(s); this.#died(w, m || $t('процесс движка завершился')); });
+    host.on('enginefailw', s => { const [w, m] = idOf(s); this.#died(w, m || $t('ошибка запуска движка')); });
   }
   // Сколько позиций разбора считается одновременно.
   get pool() { return this.workers.filter(w => !w.off).length || 1; }

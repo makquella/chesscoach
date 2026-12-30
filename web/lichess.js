@@ -1,19 +1,20 @@
 // Партии с Lichess: забираем последние два месяца и кладём в тот же календарь, что и chess.com.
 import { host } from './engine.js';
 import { extra, remix, dayKey } from './chesscom.js';
+import { $t } from './i18n.js';
 
 let seq = 0; const wait = {};
 host.on('li', s => { const [, id, code, body] = /^(\d+) (\d+) ?([\s\S]*)$/.exec(s); wait[id]?.({ code: +code, body }); delete wait[id]; });
 async function get(path) {
   const id = ++seq, r = await new Promise(res => { wait[id] = res; host.send(`li ${id} ${path}`); });
   if (r.code === 200) return r.body;
-  throw new Error(r.code === 404 ? 'На Lichess нет игрока с таким ником.' : r.code === 429 ? 'Lichess просит подождать: слишком много запросов. Попробуй через минуту.'
-    : r.code === 0 ? 'Нет связи с Lichess. Проверь интернет.' : `Lichess ответил ошибкой ${r.code}.`);
+  throw new Error(r.code === 404 ? $t('На Lichess нет игрока с таким ником.') : r.code === 429 ? $t('Lichess просит подождать: слишком много запросов. Попробуй через минуту.')
+    : r.code === 0 ? $t('Нет связи с Lichess. Проверь интернет.') : $t`Lichess ответил ошибкой ${r.code}.`);
 }
 
 // Классику показываем как рапид, переписку как партии по переписке chess.com.
 const SPEED = { ultraBullet: 'bullet', bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', classical: 'rapid', correspondence: 'daily' };
-const name = p => p?.user?.name || (p?.aiLevel ? 'Stockfish ' + p.aiLevel : 'Аноним');
+const name = p => p?.user?.name || (p?.aiLevel ? 'Stockfish ' + p.aiLevel : $t('Аноним'));
 // Одна партия из выгрузки → запись календаря в том же виде, что у chess.com.
 export function toItem(g, nick) {
   if (!g?.pgn || !g.players || !['standard', 'fromPosition'].includes(g.variant) || ['created', 'started', 'aborted', 'noStart'].includes(g.status)) return null;

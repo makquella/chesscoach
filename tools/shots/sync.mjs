@@ -53,6 +53,7 @@ await ctx.route('https://api.chess.com/**', route => {
   return route.fulfill({ status: 404, headers: h, body: '{}' });
 });
 const p = await ctx.newPage();
+await p.addInitScript(() => { try { localStorage.setItem('cc-lang', 'ru'); } catch { /* нет хранилища */ } });
 p.on('pageerror', e => { problems.push('ошибка на странице: ' + e.message); console.log('ошибка на странице:', e.message); });
 await p.goto(`http://127.0.0.1:${PORT}/__seed.html`); await p.waitForFunction(() => document.title === 'seeded');
 await p.goto(`http://127.0.0.1:${PORT}/index.html`);

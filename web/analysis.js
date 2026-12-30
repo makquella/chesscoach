@@ -2,6 +2,7 @@
 // (tools/bench), чтобы стенд мерил ровно то, что делает программа.
 import { Chess } from './lib/chess.js';
 import * as C from './core.js';
+import { $t } from './i18n.js';
 
 // Пресеты разбора: целевая глубина и потолок. Основной движок (браузер, телефон, мало ядер) ограничен временем (ms),
 // пул однопоточных процессов в программе для Windows — числом узлов (nodes): так каждый процесс доходит до глубины
@@ -14,10 +15,10 @@ import * as C from './core.js';
 // На «Быстро» оба шага снижали совпадение оценок с эталоном (на 2–3 пункта), поэтому мелкие пресеты остались как были;
 // «Глубоко» стендом не мерили.
 export const PRESETS = {
-  phone:  { name: 'Телефон', depth: 14, ms: 300, nodes: 400000, mpv: 3, steal: false },
-  fast:   { name: 'Быстро',  depth: 16, ms: 400, nodes: 800000, mpv: 3, steal: false },
-  normal: { name: 'Обычно',  depth: 18, ms: 1000, nodes: 2000000, mpv: 2, steal: true },
-  deep:   { name: 'Глубоко', depth: 22, ms: 3000, nodes: 12000000, mpv: 3, steal: false },
+  phone:  { name: $t('Телефон'), depth: 14, ms: 300, nodes: 400000, mpv: 3, steal: false },
+  fast:   { name: $t('Быстро'),  depth: 16, ms: 400, nodes: 800000, mpv: 3, steal: false },
+  normal: { name: $t('Обычно'),  depth: 18, ms: 1000, nodes: 2000000, mpv: 2, steal: true },
+  deep:   { name: $t('Глубоко'), depth: 22, ms: 3000, nodes: 12000000, mpv: 3, steal: false },
 };
 export const SHALLOW_DEPTH = 12, SHALLOW_NODES = 200000;
 // Кусок меньше этого не делится: каждый перехват — это старт с пустым хешем.

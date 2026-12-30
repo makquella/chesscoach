@@ -1,6 +1,7 @@
 // Инсайты тренера: «История партии», детектор тильта, радар навыков по 6 осям и цель недели.
 import * as C from './core.js';
 import * as Tm from './time.js';
+import { $t } from './i18n.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
@@ -14,19 +15,19 @@ export function gameStory(g) {
   const chapters = [];
 
   const outIdx = notes.findIndex(n => n.cls !== 'book');
-  const opName = opening?.[1] || 'Нестандартное начало';
+  const opName = opening?.[1] || $t('Нестандартное начало');
   if (outIdx > 0) {
     const wOut = Math.round(C.winFor(ev[outIdx], me));
     chapters.push({
       kind: 'opening', ply: outIdx,
-      title: `Дебют · ход ${Math.floor(outIdx / 2) + 1}`,
-      text: `${opName}. Выход из теории при ${wOut}% шансов.`,
+      title: $t`Дебют · ход ${Math.floor(outIdx / 2) + 1}`,
+      text: $t`${opName}. Выход из теории при ${wOut}% шансов.`,
     });
   } else {
     chapters.push({
       kind: 'opening', ply: Math.min(1, mvs.length),
-      title: 'Старт партии',
-      text: opName === 'Нестандартное начало' ? 'Свой вариант с первых ходов.' : opName,
+      title: $t('Старт партии'),
+      text: opName === $t('Нестандартное начало') ? $t('Свой вариант с первых ходов.') : opName,
     });
   }
 
@@ -43,12 +44,12 @@ export function gameStory(g) {
     if (picked.every(p => Math.abs(p.i - s.i) >= 4)) picked.push(s);
   }
   picked.sort((a, b) => a.i - b.i).forEach((s, idx) => {
-    const who = s.mine ? 'Твой ход' : 'Ход соперника';
+    const who = s.mine ? $t('Твой ход') : $t('Ход соперника');
     const num = +s.m.before.split(' ')[5] || Math.floor(s.i / 2) + 1;
     chapters.push({
       kind: 'turn', ply: s.i + 1,
-      title: `Перелом #${idx + 1} · ${num}. ${C.fig(s.m.san)}`,
-      text: `${who}: ${C.CLS[s.n.cls].name.toLowerCase()} (шансы ${Math.round(C.winFor(ev[s.i], me))}% → ${Math.round(C.winFor(ev[s.i + 1], me))}%).`,
+      title: $t`Перелом #${idx + 1} · ${num}. ${C.fig(s.m.san)}`,
+      text: $t`${who}: ${C.CLS[s.n.cls].name.toLowerCase()} (шансы ${Math.round(C.winFor(ev[s.i], me))}% → ${Math.round(C.winFor(ev[s.i + 1], me))}%).`,
     });
   });
 
@@ -60,8 +61,8 @@ export function gameStory(g) {
     if (lowIdx >= 0) {
       chapters.push({
         kind: 'time', ply: lowIdx + 1,
-        title: `Цейтнот · ход ${Math.floor(lowIdx / 2) + 1}`,
-        text: `Ошибка на последних секундах (${Math.floor(sp[lowIdx].left)} с на часах).`,
+        title: $t`Цейтнот · ход ${Math.floor(lowIdx / 2) + 1}`,
+        text: $t`Ошибка на последних секундах (${Math.floor(sp[lowIdx].left)} с на часах).`,
       });
     }
   }
@@ -73,10 +74,10 @@ export function gameStory(g) {
   const lastPhase = notes.at(-1)?.ph ?? 1;
   chapters.push({
     kind: 'summary', ply: mvs.length,
-    title: 'Итог',
+    title: $t('Итог'),
     text: topTheme
-      ? `Главная тема ошибок: ${C.THEMES[topTheme].name.toLowerCase()}.`
-      : 'Партия без грубых тактических промахов.',
+      ? $t`Главная тема ошибок: ${C.THEMES[topTheme].name.toLowerCase()}.`
+      : $t('Партия без грубых тактических промахов.'),
     action: topTheme === 'opening' ? 'openings' : lastPhase === 2 && topTheme === 'endgame' ? 'endings' : 'mistakes',
   });
   return chapters.slice(0, 5);
@@ -117,11 +118,11 @@ export function tiltStats(games) {
   const w = pack(afterWin) || pack(fresh), l = pack(afterLoss), s2 = pack(streak2);
   if (!w && !l && !s2) return null;
 
-  let advice = 'Заметного тильта не видно: серии партий проходят ровно.';
+  let advice = $t('Заметного тильта не видно: серии партий проходят ровно.');
   if (s2 && w && s2.n >= 2 && w.acc - s2.acc >= 6) {
-    advice = `После 2+ поражений подряд точность падает с ${w.acc} до ${s2.acc}. Делай паузу 10 минут — это бережёт рейтинг.`;
+    advice = $t`После 2+ поражений подряд точность падает с ${w.acc} до ${s2.acc}. Делай паузу 10 минут — это бережёт рейтинг.`;
   } else if (l && w && l.n >= 2 && w.acc - l.acc >= 5) {
-    advice = `Когда стартуешь сразу после поражения (≤5 мин), точность падает с ${w.acc} до ${l.acc}. Передохни 5–10 минут.`;
+    advice = $t`Когда стартуешь сразу после поражения (≤5 мин), точность падает с ${w.acc} до ${l.acc}. Передохни 5–10 минут.`;
   }
   return { fresh: pack(fresh), afterWin: w, afterLoss: l, streak2: s2, advice };
 }
@@ -158,12 +159,12 @@ export function skillRadar(games, tac) {
   const timeScore = serious >= 3 ? Math.round(clamp(100 - 140 * fastBad / serious, 10, 100)) : 50;
 
   const axes = [
-    { id: 'opening', name: 'Дебют', val: lossScore(ph[0]), n: ph[0].length },
-    { id: 'tactics', name: 'Тактика', val: tacScore, n: tac?.n || 0 },
-    { id: 'convert', name: 'Реализация', val: convScore, n: convTot },
-    { id: 'defense', name: 'Защита', val: defScore, n: defTot },
-    { id: 'endgame', name: 'Эндшпиль', val: lossScore(ph[2]), n: ph[2].length },
-    { id: 'time', name: 'Время', val: timeScore, n: serious },
+    { id: 'opening', name: $t('Дебют'), val: lossScore(ph[0]), n: ph[0].length },
+    { id: 'tactics', name: $t('Тактика'), val: tacScore, n: tac?.n || 0 },
+    { id: 'convert', name: $t('Реализация'), val: convScore, n: convTot },
+    { id: 'defense', name: $t('Защита'), val: defScore, n: defTot },
+    { id: 'endgame', name: $t('Эндшпиль'), val: lossScore(ph[2]), n: ph[2].length },
+    { id: 'time', name: $t('Время'), val: timeScore, n: serious },
   ];
   const measured = axes.filter(a => a.n > 0);
   const weakest = (measured.length ? measured : axes).reduce((a, b) => b.val < a.val ? b : a);
@@ -180,8 +181,8 @@ export function weeklyGoal(games, tac) {
   // Пока своих разобранных партий меньше трёх, оценкам по осям не на чем стоять: цель — набрать данные.
   if (gs.length < 3) {
     return {
-      title: 'Разобрать свои партии',
-      detail: `Разобрано ${gs.length} из 3. После трёх своих партий появится цель по главному слабому месту.`,
+      title: $t('Разобрать свои партии'),
+      detail: $t`Разобрано ${gs.length} из 3. После трёх своих партий появится цель по главному слабому месту.`,
       current: `${gs.length}`, target: '3',
       pct: Math.round(clamp(gs.length / 3 * 100, 10, 100)),
       view: 'library',
@@ -192,8 +193,8 @@ export function weeklyGoal(games, tac) {
   if (tm && tm.serious >= 5 && tm.fast / tm.serious >= 0.25) {
     const cur = Math.round(100 * tm.fast / tm.serious);
     return {
-      title: 'Снизить спешные ошибки',
-      detail: `Сейчас ${cur}% серьёзных ошибок сделаны в спешке. Цель — ниже 15%.`,
+      title: $t('Снизить спешные ошибки'),
+      detail: $t`Сейчас ${cur}% серьёзных ошибок сделаны в спешке. Цель — ниже 15%.`,
       current: `${cur}%`, target: '<15%',
       pct: Math.round(clamp((45 - cur) / 30 * 100, 10, 100)),
       view: 'progress',
@@ -202,8 +203,8 @@ export function weeklyGoal(games, tac) {
   const w = radar.weakest;
   if (w.id === 'convert') {
     return {
-      title: 'Дожимать выигранные партии',
-      detail: `Реализация перевеса сейчас ${w.val}%. Цель недели — довести до 80%.`,
+      title: $t('Дожимать выигранные партии'),
+      detail: $t`Реализация перевеса сейчас ${w.val}%. Цель недели — довести до 80%.`,
       current: `${w.val}%`, target: '80%',
       pct: Math.round(clamp(w.val / 80 * 100, 10, 100)),
       view: 'endings',
@@ -211,8 +212,8 @@ export function weeklyGoal(games, tac) {
   }
   if (w.id === 'opening') {
     return {
-      title: 'Закрыть дыры в дебюте',
-      detail: `Оценка дебюта ${w.val}/100. Повтори 5 позиций из «Моего репертуара».`,
+      title: $t('Закрыть дыры в дебюте'),
+      detail: $t`Оценка дебюта ${w.val}/100. Повтори 5 позиций из «Моего репертуара».`,
       current: `${w.val}`, target: '75',
       pct: Math.round(clamp(w.val / 75 * 100, 10, 100)),
       view: 'openings',
@@ -220,16 +221,16 @@ export function weeklyGoal(games, tac) {
   }
   if (w.id === 'endgame') {
     return {
-      title: 'Подтянуть эндшпили',
-      detail: `Оценка эндшпиля ${w.val}/100. Пройди 3 учебные или свои концовки.`,
+      title: $t('Подтянуть эндшпили'),
+      detail: $t`Оценка эндшпиля ${w.val}/100. Пройди 3 учебные или свои концовки.`,
       current: `${w.val}`, target: '75',
       pct: Math.round(clamp(w.val / 75 * 100, 10, 100)),
       view: 'endings',
     };
   }
   return {
-    title: 'Поднять тактический потолок',
-    detail: `Рейтинг в задачах ${tac?.r || 1500}. Решай по 5 задач в день с акцентом на свои ошибки.`,
+    title: $t('Поднять тактический потолок'),
+    detail: $t`Рейтинг в задачах ${tac?.r || 1500}. Решай по 5 задач в день с акцентом на свои ошибки.`,
     current: `${tac?.r || 1500}`, target: `${Math.min(2800, (tac?.r || 1500) + 50)}`,
     pct: Math.min(100, Math.round(((tac?.n || 0) % 25) / 25 * 100) || 15),
     view: 'train',

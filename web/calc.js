@@ -5,6 +5,7 @@
 import { Chess } from './lib/chess.js';
 import * as C from './core.js';
 import * as T from './tactics.js';
+import { $t } from './i18n.js';
 
 // Меняет очередь хода в FEN и сбрасывает en passant. Если позиция становится нелегальной — возвращает null.
 export function flipTurn(fen) {
@@ -91,7 +92,7 @@ const live = s => S === s && D.view() === 'train';
 
 function shell(title) {
   D.main.scrollTop = 0;
-  D.main.innerHTML = `<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl"><button id="back" class="bk">${D.ico('prev')}Тактика</button><span class="sp"></span><span>${D.esc(title)}</span></div>
+  D.main.innerHTML = $t`<div class="play nobar"><div class="board" id="board"></div><section class="side"><div class="pl"><button id="back" class="bk">${D.ico('prev')}Тактика</button><span class="sp"></span><span>${D.esc(title)}</span></div>
   <div class="slab tall" id="coach" aria-live="polite"></div>
   <div class="task" id="task"></div>
   <div class="acts" id="acts"></div></section></div>`;
@@ -109,7 +110,7 @@ function pickPuzzle(minLen = 3, maxLen = 7) {
 export function openThreat() {
   stop();
   const s = S = { mode: 'threat', stage: 'findThreat', p: pickPuzzle(3, 5), ch: null, me: 'w', threat: null };
-  shell('Зачем он так пошёл?');
+  shell($t('Зачем он так пошёл?'));
   s.cg = D.makeBoard($('#board'), (a, b) => threatMove(s, a, b));
   nextThreat(s);
 }
@@ -124,19 +125,19 @@ async function nextThreat(s) {
   const flipped = flipTurn(s.ch.fen());
   if (!flipped) return nextThreat(s);
   D.setBoard(s.cg, s.ch.fen(), { last: foeMove.lan, orient: D.col(s.me), movable: false, shapes: [D.arrow(foeMove.lan, 'foe')] });
-  D.slab({ big: D.rich(C.fig(foeMove.san)), label: 'Ищу угрозу соперника…' });
-  $('#task').innerHTML = `<div class="row"><b>${D.cs(s.me)} За кого: ${s.me === 'w' ? 'белые' : 'чёрные'}</b></div>`;
+  D.slab({ big: D.rich(C.fig(foeMove.san)), label: $t('Ищу угрозу соперника…') });
+  $('#task').innerHTML = $t`<div class="row"><b>${D.cs(s.me)} За кого: ${s.me === 'w' ? $t('белые') : $t('чёрные')}</b></div>`;
   $('#acts').innerHTML = '';
   const r = await D.engine.search({ pos: 'fen ' + flipped, turn: foeMove.color, movetime: 250, multipv: 1, live: true }).promise;
   if (!live(s)) return;
   const bestThreat = r?.[0]?.pv?.[0];
   if (!bestThreat) return nextThreat(s);
   s.flipped = flipped; s.threat = bestThreat; s.stage = 'findThreat';
-  D.slab({ inv: true, big: '?', label: 'Чем грозит соперник?', text: '<p>Сделай ход <b>за соперника</b>, чтобы показать, что он собирается сделать, если ты пропустишь ход.</p>' });
+  D.slab({ inv: true, big: '?', label: $t('Чем грозит соперник?'), text: $t('<p>Сделай ход <b>за соперника</b>, чтобы показать, что он собирается сделать, если ты пропустишь ход.</p>') });
   const tCh = new Chess(flipped);
   D.setBoard(s.cg, flipped, { last: foeMove.lan, orient: D.col(s.me), movable: true, shapes: [D.arrow(foeMove.lan, 'foe')] });
   s.cg.set({ turnColor: D.col(tCh.turn()), movable: { color: D.col(tCh.turn()) } });
-  $('#acts').innerHTML = '<button id="tshow">Показать угрозу</button>';
+  $('#acts').innerHTML = $t('<button id="tshow">Показать угрозу</button>');
   $('#tshow').onclick = () => showThreatDone(s, false);
 }
 
@@ -153,8 +154,8 @@ function showThreatDone(s, ok) {
   const thCh = new Chess(s.flipped);
   const thM = thCh.move(C.uciMove(s.threat));
   D.setBoard(s.cg, s.ch.fen(), { orient: D.col(s.me), movable: false, shapes: [D.arrow(s.threat, 'foe')] });
-  D.slab({ cls: ok ? 'win' : 'inaccuracy', big: D.rich(C.fig(thM.san)), label: ok ? 'Точно! Ты увидел угрозу' : 'Вот главная угроза', text: `<p>Если пропустить ход, соперник сыграет ${D.rich(C.fig(thM.san))}.</p>` });
-  $('#acts').innerHTML = '<button class="pri" id="tnx">Следующая позиция</button>';
+  D.slab({ cls: ok ? 'win' : 'inaccuracy', big: D.rich(C.fig(thM.san)), label: ok ? $t('Точно! Ты увидел угрозу') : $t('Вот главная угроза'), text: $t`<p>Если пропустить ход, соперник сыграет ${D.rich(C.fig(thM.san))}.</p>` });
+  $('#acts').innerHTML = $t('<button class="pri" id="tnx">Следующая позиция</button>');
   $('#tnx').onclick = () => nextThreat(s);
 }
 
@@ -162,7 +163,7 @@ function showThreatDone(s, ok) {
 export function openFilter() {
   stop();
   const s = S = { mode: 'filter', isTactic: false, p: null, fen: '', me: 'w', stage: 'choose', ch: null };
-  shell('Тактика или спокойный ход?');
+  shell($t('Тактика или спокойный ход?'));
   s.cg = D.makeBoard($('#board'), (a, b) => filterMove(s, a, b));
   nextFilter(s);
 }
@@ -182,9 +183,9 @@ function nextFilter(s) {
   }
   s.me = s.ch.turn(); s.stage = 'choose';
   D.setBoard(s.cg, s.fen, { last: s.last, orient: D.col(s.me), movable: false });
-  D.slab({ inv: true, big: '?', label: 'Оцени позицию', text: '<p>Здесь есть форсированная тактика или нужно сделать спокойный надёжный ход?</p>' });
-  $('#task').innerHTML = `<div class="row"><b>${D.cs(s.me)} Ход ${s.me === 'w' ? 'белых' : 'чёрных'}</b></div>`;
-  $('#acts').innerHTML = '<button class="pri" id="ftac">Есть тактика</button><button id="fcalm">Спокойная позиция</button>';
+  D.slab({ inv: true, big: '?', label: $t('Оцени позицию'), text: $t('<p>Здесь есть форсированная тактика или нужно сделать спокойный надёжный ход?</p>') });
+  $('#task').innerHTML = $t`<div class="row"><b>${D.cs(s.me)} Ход ${s.me === 'w' ? $t('белых') : $t('чёрных')}</b></div>`;
+  $('#acts').innerHTML = $t('<button class="pri" id="ftac">Есть тактика</button><button id="fcalm">Спокойная позиция</button>');
   $('#ftac').onclick = () => chooseFilter(s, true);
   $('#fcalm').onclick = () => chooseFilter(s, false);
 }
@@ -195,11 +196,11 @@ function chooseFilter(s, pickedTactic) {
   D.setBoard(s.cg, s.fen, { last: s.last, orient: D.col(s.me), movable: true });
   D.slab({
     cls: right ? 'win' : 'mistake',
-    big: right ? 'Верно' : 'Мимо',
-    label: s.isTactic ? 'Здесь есть тактика!' : 'Здесь спокойная позиция',
-    text: `<p>${s.isTactic ? 'Найди выигрывающий удар на доске.' : 'Сделай надёжный развивающий или профилактический ход.'}</p>`,
+    big: right ? $t('Верно') : $t('Мимо'),
+    label: s.isTactic ? $t('Здесь есть тактика!') : $t('Здесь спокойная позиция'),
+    text: `<p>${s.isTactic ? $t('Найди выигрывающий удар на доске.') : $t('Сделай надёжный развивающий или профилактический ход.')}</p>`,
   });
-  $('#acts').innerHTML = '<button id="fskip">Пропустить</button>';
+  $('#acts').innerHTML = $t('<button id="fskip">Пропустить</button>');
   $('#fskip').onclick = () => nextFilter(s);
 }
 
@@ -210,9 +211,9 @@ async function filterMove(s, from, to) {
   if (s.isTactic) {
     const ok = u.lan === s.p.mv[1] || u.san.endsWith('#');
     D.setBoard(s.cg, u.after, { last: u.lan, orient: D.col(s.me), movable: false, shapes: [D.arrow(s.p.mv[1], 'best')] });
-    D.slab({ cls: ok ? 'win' : 'mistake', big: D.rich(C.fig(u.san)), label: ok ? 'Нашёл тактику!' : 'Сильнее был другой удар' });
+    D.slab({ cls: ok ? 'win' : 'mistake', big: D.rich(C.fig(u.san)), label: ok ? $t('Нашёл тактику!') : $t('Сильнее был другой удар') });
   } else {
-    D.slab({ big: D.rich(C.fig(u.san)), label: 'Проверяю ход…' });
+    D.slab({ big: D.rich(C.fig(u.san)), label: $t('Проверяю ход…') });
     const r0 = await D.engine.search({ pos: 'fen ' + s.fen, turn: s.me, movetime: 250, multipv: 1, live: true }).promise;
     const ch1 = new Chess(u.after);
     const r1 = await D.engine.search({ pos: 'fen ' + u.after, turn: ch1.turn(), movetime: 250, multipv: 1, live: true }).promise;
@@ -220,9 +221,9 @@ async function filterMove(s, from, to) {
     const loss = r0?.[0] && r1?.[0] ? Math.max(0, C.winFor(r0[0], s.me) - C.winFor(r1[0], s.me)) : 0;
     const ok = loss < 6;
     D.setBoard(s.cg, u.after, { last: u.lan, orient: D.col(s.me), movable: false });
-    D.slab({ cls: ok ? 'win' : 'inaccuracy', big: D.rich(C.fig(u.san)), label: ok ? 'Надёжный ход!' : `Потеря ${Math.round(loss)}% шансов` });
+    D.slab({ cls: ok ? 'win' : 'inaccuracy', big: D.rich(C.fig(u.san)), label: ok ? $t('Надёжный ход!') : $t`Потеря ${Math.round(loss)}% шансов` });
   }
-  $('#acts').innerHTML = '<button class="pri" id="fnx">Следующая</button>';
+  $('#acts').innerHTML = $t('<button class="pri" id="fnx">Следующая</button>');
   $('#fnx').onclick = () => nextFilter(s);
 }
 
@@ -230,7 +231,7 @@ async function filterMove(s, from, to) {
 export function openBlind() {
   stop();
   const s = S = { mode: 'blind', p: null, startFen: '', me: 'w', entered: [], orig: null };
-  shell('Считай в уме');
+  shell($t('Считай в уме'));
   s.cg = D.makeBoard($('#board'), () => {});
   $('#board').onclick = e => blindClick(s, e);
   nextBlind(s);
@@ -274,9 +275,9 @@ function drawBlind(s) {
   if (s.orig) shapes.push({ orig: s.orig, brush: 'live' });
   s.cg.setAutoShapes(shapes);
   const lineTxt = s.entered.map((u, i) => `<span class="${i % 2 ? 'foe' : ''}">${i + 1}. ${u}</span>`).join(' ');
-  D.slab({ inv: true, big: `${s.entered.length}/${needLen}`, label: 'Посчитай всю ветку в уме', text: `<p>Фигуры не двигаются. Кликай поля <b>откуда → куда</b> по очереди (твой ход, ответ соперника, добивание).</p>` });
-  $('#task').innerHTML = `<div class="blind-line">${lineTxt || '<span class="mut">Пока ни одного хода</span>'}</div>`;
-  $('#acts').innerHTML = `<button id="bundo" ${s.entered.length ? '' : 'disabled'}>Стереть последний</button><button class="pri" id="bchk" ${s.entered.length >= needLen ? '' : 'disabled'}>Проверить расчёт</button>`;
+  D.slab({ inv: true, big: `${s.entered.length}/${needLen}`, label: $t('Посчитай всю ветку в уме'), text: $t`<p>Фигуры не двигаются. Кликай поля <b>откуда → куда</b> по очереди (твой ход, ответ соперника, добивание).</p>` });
+  $('#task').innerHTML = `<div class="blind-line">${lineTxt || $t('<span class="mut">Пока ни одного хода</span>')}</div>`;
+  $('#acts').innerHTML = $t`<button id="bundo" ${s.entered.length ? '' : 'disabled'}>Стереть последний</button><button class="pri" id="bchk" ${s.entered.length >= needLen ? '' : 'disabled'}>Проверить расчёт</button>`;
   $('#bundo').onclick = () => { s.entered.pop(); drawBlind(s); };
   $('#bchk').onclick = () => verifyBlind(s);
 }
@@ -287,15 +288,15 @@ async function verifyBlind(s) {
   s.done = true;
   D.slab({
     cls: res.ok ? 'win' : 'mistake',
-    big: res.ok ? 'Точно!' : `Ошибка на ${res.wrongAt + 1}-м`,
-    label: res.ok ? 'Вся ветка рассчитана верно' : 'Смотри правильную ветку на доске',
-    text: `<p>Решение: ${D.rich(C.numbered(s.startFen, C.pvSans(s.startFen, exp, 8)))}</p>`,
+    big: res.ok ? $t('Точно!') : $t`Ошибка на ${res.wrongAt + 1}-м`,
+    label: res.ok ? $t('Вся ветка рассчитана верно') : $t('Смотри правильную ветку на доске'),
+    text: $t`<p>Решение: ${D.rich(C.numbered(s.startFen, C.pvSans(s.startFen, exp, 8)))}</p>`,
   });
   const ch = new Chess(s.startFen);
   for (const u of exp) {
     try { const m = ch.move(C.uciMove(u)); D.setBoard(s.cg, ch.fen(), { last: m.lan, orient: D.col(s.me), movable: false }); } catch { break; }
     await D.sleep(550); if (!live(s)) return;
   }
-  $('#acts').innerHTML = '<button class="pri" id="bnx">Следующая задача</button>';
+  $('#acts').innerHTML = $t('<button class="pri" id="bnx">Следующая задача</button>');
   $('#bnx').onclick = () => { s.done = false; nextBlind(s); };
 }

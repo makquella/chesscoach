@@ -1,13 +1,14 @@
 // Партии с chess.com: календарь по месяцам, выбор дня и партии.
 import { host } from './engine.js';
+import { $t } from './i18n.js';
 
 let seq = 0; const wait = {};
 host.on('cc', s => { const [, id, code, body] = /^(\d+) (\d+) ?([\s\S]*)$/.exec(s); wait[id]?.({ code: +code, body }); delete wait[id]; });
 async function get(path) {
   const id = ++seq, r = await new Promise(res => { wait[id] = res; host.send(`cc ${id} ${path}`); });
   if (r.code === 200) return JSON.parse(r.body);
-  throw new Error(r.code === 404 ? 'На chess.com нет игрока с таким ником.' : r.code === 429 ? 'chess.com просит подождать: слишком много запросов. Попробуй через минуту.'
-    : r.code === 0 ? 'Нет связи с chess.com. Проверь интернет.' : `chess.com ответил ошибкой ${r.code}.`);
+  throw new Error(r.code === 404 ? $t('На chess.com нет игрока с таким ником.') : r.code === 429 ? $t('chess.com просит подождать: слишком много запросов. Попробуй через минуту.')
+    : r.code === 0 ? $t('Нет связи с chess.com. Проверь интернет.') : $t`chess.com ответил ошибкой ${r.code}.`);
 }
 const pad = n => String(n).padStart(2, '0');
 export const dayKey = d => `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
@@ -94,10 +95,10 @@ export function remix(onChange) {
   if (!cc.day || !cc.cache[m][cc.day]) cc.day = Object.keys(cc.cache[m]).sort().at(-1) || null;
   onChange();
 }
-export const KIND = { bullet: 'Пуля', blitz: 'Блиц', rapid: 'Рапид', daily: 'По переписке' };
+export const KIND = { bullet: $t('Пуля'), blitz: $t('Блиц'), rapid: $t('Рапид'), daily: $t('По переписке') };
 export function tcText(tc) {
   if (!tc || tc === '-') return '';
-  if (tc.includes('/')) return Math.round(tc.split('/')[1] / 86400) + ' дн. на ход';
-  const [b, i] = tc.split('+'); return (b >= 60 ? +(b / 60).toFixed(1) + (i ? '' : ' мин') : b + ' с') + (i ? '+' + i : '');
+  if (tc.includes('/')) return Math.round(tc.split('/')[1] / 86400) + $t(' дн. на ход');
+  const [b, i] = tc.split('+'); return (b >= 60 ? +(b / 60).toFixed(1) + (i ? '' : $t(' мин')) : b + $t(' с')) + (i ? '+' + i : '');
 }
 export { get as ccGet };

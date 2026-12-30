@@ -1,5 +1,6 @@
 // Интерфейс автообновления только для программы на Windows (WebView2).
 // В браузере и на iPhone модуль неактивен.
+import { $t, LOC } from './i18n.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
@@ -13,27 +14,27 @@ let rollbackTimer = 0;
 
 export function statusText(u) {
   if (!u) return '';
-  if (u.status === 'dev') return 'Локальная сборка без тега — автообновление отключено.';
-  if (u.status === 'checking') return 'Проверяю обновления…';
-  if (u.status === 'uptodate') return 'У тебя последняя версия.';
-  if (u.status === 'available') return `Доступна версия ${u.latest}.`;
-  if (u.status === 'downloading') return `Скачивание ${u.latest}… ${u.progress || 0}%`;
-  if (u.status === 'ready') return `Обновление ${u.latest} скачано и применится при следующем запуске.`;
+  if (u.status === 'dev') return $t('Локальная сборка без тега — автообновление отключено.');
+  if (u.status === 'checking') return $t('Проверяю обновления…');
+  if (u.status === 'uptodate') return $t('У тебя последняя версия.');
+  if (u.status === 'available') return $t`Доступна версия ${u.latest}.`;
+  if (u.status === 'downloading') return $t`Скачивание ${u.latest}… ${u.progress || 0}%`;
+  if (u.status === 'ready') return $t`Обновление ${u.latest} скачано и применится при следующем запуске.`;
   if (u.status === 'readonly') {
     return u.latest
-      ? `Доступна версия ${u.latest}, но папка с программой защищена от записи. Перенеси ChessCoach.exe в другую папку или скачай релиз вручную.`
-      : 'Папка с программой защищена от записи — автообновление недоступно.';
+      ? $t`Доступна версия ${u.latest}, но папка с программой защищена от записи. Перенеси ChessCoach.exe в другую папку или скачай релиз вручную.`
+      : $t('Папка с программой защищена от записи — автообновление недоступно.');
   }
-  if (u.status === 'error') return u.error || 'Не удалось проверить обновления.';
-  if (u.mode === 'off') return 'Автопроверка выключена. Можно проверить вручную.';
+  if (u.status === 'error') return u.error || $t('Не удалось проверить обновления.');
+  if (u.mode === 'off') return $t('Автопроверка выключена. Можно проверить вручную.');
   if (u.lastCheck) {
     const dt = new Date(u.lastCheck);
     if (!Number.isNaN(dt.getTime())) {
-      const time = dt.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      return `Последняя проверка: ${time}.`;
+      const time = dt.toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      return $t`Последняя проверка: ${time}.`;
     }
   }
-  return 'Проверка при запуске и раз в 6 часов.';
+  return $t('Проверка при запуске и раз в 6 часов.');
 }
 
 export function bannerModel(u, dismissed = '') {
@@ -42,31 +43,31 @@ export function bannerModel(u, dismissed = '') {
   if (u.status === 'ready' && u.latest) {
     m = {
       key: `ready:${u.latest}`,
-      text: `Обновление ${u.latest} готово к установке`,
-      primaryLabel: 'Перезапустить сейчас',
+      text: $t`Обновление ${u.latest} готово к установке`,
+      primaryLabel: $t('Перезапустить сейчас'),
       primaryAction: 'restart',
-      dismissLabel: 'Позже',
+      dismissLabel: $t('Позже'),
     };
   } else if (u.status === 'available' && u.latest) {
     m = {
       key: `avail:${u.latest}`,
-      text: `Доступна версия ${u.latest}`,
-      primaryLabel: 'Обновить',
+      text: $t`Доступна версия ${u.latest}`,
+      primaryLabel: $t('Обновить'),
       primaryAction: 'install',
-      dismissLabel: 'Позже',
+      dismissLabel: $t('Позже'),
     };
   } else if (u.status === 'readonly' && u.latest) {
     m = {
       key: `ro:${u.latest}`,
-      text: `Доступна ${u.latest}, но папка защищена от записи`,
-      primaryLabel: 'Открыть релиз',
+      text: $t`Доступна ${u.latest}, но папка защищена от записи`,
+      primaryLabel: $t('Открыть релиз'),
       primaryAction: 'open',
-      dismissLabel: 'Скрыть',
+      dismissLabel: $t('Скрыть'),
     };
   } else if (u.status === 'downloading' && u.manual && u.latest) {
     m = {
       key: `dl:${u.latest}`,
-      text: `Скачивание ${u.latest}… ${u.progress || 0}%`,
+      text: $t`Скачивание ${u.latest}… ${u.progress || 0}%`,
       primaryLabel: '',
       primaryAction: '',
       dismissLabel: '',
@@ -115,17 +116,17 @@ function innerHtml(u) {
   const modeOpt = (v, label) => `<button data-updm="${v}" class="${u.mode === v ? 'on' : ''}">${label}</button>`;
   const busy = u.status === 'checking' || u.status === 'downloading';
   let actionBtn = '';
-  if (u.status === 'ready') actionBtn = `<button class="btn pri" id="updRestart">Перезапустить сейчас</button>`;
-  else if (u.status === 'available') actionBtn = `<button class="btn pri" id="updInstall">Обновить до ${esc(u.latest)}</button>`;
-  else if (u.status === 'readonly' && u.latest) actionBtn = `<button class="btn" id="updOpen">Открыть релиз</button>`;
+  if (u.status === 'ready') actionBtn = $t`<button class="btn pri" id="updRestart">Перезапустить сейчас</button>`;
+  else if (u.status === 'available') actionBtn = $t`<button class="btn pri" id="updInstall">Обновить до ${esc(u.latest)}</button>`;
+  else if (u.status === 'readonly' && u.latest) actionBtn = $t`<button class="btn" id="updOpen">Открыть релиз</button>`;
   const rbLabel = rollbackSure
-    ? 'Точно откатиться?'
-    : (u.prev ? `Откатиться к ${esc(u.prev)}` : 'Откатиться к прошлой версии');
+    ? $t('Точно откатиться?')
+    : (u.prev ? $t`Откатиться к ${esc(u.prev)}` : $t('Откатиться к прошлой версии'));
   const rbBtn = (u.canRollback && u.writable)
     ? `<button id="updRollback" ${busy ? 'disabled' : ''}>${rbLabel}</button>`
     : '';
-  return `<h3>Обновления · ${esc(u.current || 'dev')}</h3>
-    <div class="opt">${modeOpt('auto', 'Автоматически')}${modeOpt('ask', 'Спрашивать')}${modeOpt('off', 'Выключено')}</div>
+  return $t`<h3>Обновления · ${esc(u.current || 'dev')}</h3>
+    <div class="opt">${modeOpt('auto', $t('Автоматически'))}${modeOpt('ask', $t('Спрашивать'))}${modeOpt('off', $t('Выключено'))}</div>
     <div class="opt upd-btns"><button id="updCheck" ${busy ? 'disabled' : ''}>Проверить сейчас</button>${actionBtn}${rbBtn}</div>
     <p class="mut" style="margin-top:6px">${esc(statusText(u))}</p>`;
 }

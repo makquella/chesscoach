@@ -3,6 +3,7 @@
 import { host } from './engine.js';
 import { Chess } from './lib/chess.js';
 import { webPolicy } from './maia-web.js';
+import { $t } from './i18n.js';
 
 export const LEVELS = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
 export const nearest = r => Math.min(1900, Math.max(1100, Math.round(r / 100) * 100));
@@ -20,7 +21,7 @@ export function adjustRating(elo, isChessCom) {
   return Math.round(r + bias);
 }
 export const BROWSER = typeof window === 'undefined' || !window.chrome?.webview;
-const WEB = BROWSER ? 'Maia в браузере недоступна (нужна сеть для первого запуска ONNX)' : '';
+const WEB = BROWSER ? $t('Maia в браузере недоступна (нужна сеть для первого запуска ONNX)') : '';
 const MOVE = /^info string ([a-h][1-8][a-h][1-8][qrbn]?)\s.*?\(P:\s*([\d.]+)%\)/;
 
 // Рокировку Lc0 пишет как «король бьёт свою ладью» (e1h1). Переводим в обычную запись, если на поле и правда король.
@@ -37,7 +38,7 @@ class Maia {
     this.q = []; this.cur = null; this.up = false; this.level = 0; this.backend = 'gpu'; this.dead = '';
     this.cache = new Map(); this.stats = { hits: 0, misses: 0 };
     host.on('maiauci', l => this.#line(l));
-    host.on('maiaexit', m => this.#fail(m || 'процесс завершился'));
+    host.on('maiaexit', m => this.#fail(m || $t('процесс завершился')));
   }
   clearCache() { this.cache.clear(); this.stats = { hits: 0, misses: 0 }; }
   #cacheKey(level, epd) { return epd ? `${level}|${epd}` : ''; }
@@ -81,7 +82,7 @@ class Maia {
     if (!this.up) { host.send(`maia ${this.backend} ${j.level}`); this.up = true; this.level = j.level; }
     else if (this.level !== j.level) { host.send('maianet ' + j.level); this.level = j.level; }
     host.send('maiauci position ' + j.pos); host.send('maiauci go nodes 1');
-    clearTimeout(this.timer); this.timer = setTimeout(() => this.#fail('нет ответа'), 25e3);
+    clearTimeout(this.timer); this.timer = setTimeout(() => this.#fail($t('нет ответа')), 25e3);
   }
   #line(l) {
     const j = this.cur; if (!j) return;
