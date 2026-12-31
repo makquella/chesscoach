@@ -1,4 +1,4 @@
-<p align="center"><a href="README.md">English</a> · <b>Русский</b></p>
+<p align="center"><a href="README.md">English</a> · <b>Русский</b> · <a href="README.uk.md">Українська</a></p>
 
 <p align="center">
   <img src="docs/media/hero.png" alt="Chess Coach: разбор партии на компьютере и план тренировки на телефоне" width="100%">

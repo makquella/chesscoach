@@ -1,4 +1,4 @@
-<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a></p>
 
 <p align="center">
   <img src="docs/media/en/hero.png" alt="Chess Coach: game review on a computer and a training plan on a phone" width="100%">
@@ -107,7 +107,7 @@ Want to look first? [Open the browser version](https://chesscoach-31r.pages.dev/
 2. Run it and enter your chess.com or Lichess username. No password needed: games there are public.
 3. Wait for your latest games to be analyzed, and open “Today”.
 
-Requires Windows 10 or 11. The app installs new versions on its own. The interface is in English, or in Russian if your system is set to Russian, Ukrainian, Belarusian or Kazakh; you can switch the language in Settings.
+Requires Windows 10 or 11. The app installs new versions on its own. The interface is in English, Ukrainian or Russian: Ukrainian if your system is set to Ukrainian, Russian if it is set to Russian, Belarusian or Kazakh; you can switch the language in Settings.
 
 > [!NOTE]
 > The file isn't signed yet, so on the first launch Windows may show “Windows protected your PC”. Click “More info”, then “Run anyway”. Every release is built from this repository in [GitHub Actions](https://github.com/makquella/chesscoach/actions/workflows/release.yml), and its SHA-256 is shown on the release page.
