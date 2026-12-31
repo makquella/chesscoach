@@ -1495,4 +1495,5 @@ export default {
  "Укрытие короля слабеет: соперник быстрее подтянет фигуры к нему.": "Your king's shelter gets weaker: the opponent will bring pieces toward it faster.",
  "Фигуры становятся пассивными: по линии Stockfish у них {0}, а после {1} было бы {2}.": "Your pieces become passive: in Stockfish's line they have {0}, and after {1} they would have {2}.",
  "Ход оживляет фигуры соперника: у них {0}, а после {1} было бы {2}.": "This move brings the opponent's pieces to life: they have {0}, and after {1} they would have {2}.",
+ "О ходе тени {0}: {1}": "About the shadow's move {0}: {1}",
 };

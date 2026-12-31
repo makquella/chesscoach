@@ -249,7 +249,7 @@ function round(x) {
   if (!live(x)) return;
   const p = x.by.get(x.d.keys[x.idx]);
   if (!p) { x.d.r.push('d'); x.d.mv.push(''); x.idx++; D.save(); return x.idx >= x.d.keys.length ? end(x) : round(x); }
-  x.p = p; x.m = C.replay(p.g)[p.i]; x.busy = false;
+  D.relang?.(p.g); x.p = p; x.m = C.replay(p.g)[p.i]; x.busy = false;
   const re = D.db().shadow.rematch.includes(p.key), dt = p.g.date ? p.g.date.split('.').reverse().join('.') : '';
   drawScore(x);
   $('#shtask').innerHTML = $t`<div class="row"><b>${D.cs(p.g.hero)} Ход ${p.g.hero === 'w' ? $t('белых') : $t('чёрных')}</b><span class="mut">${D.esc(p.g.white)} – ${D.esc(p.g.black)}${dt ? ', ' + dt : ''}, ${x.m.before.split(' ')[5]}-й ход</span></div>`;
@@ -291,7 +291,7 @@ function reveal(x, u, loss) {
   const label = res === 'w' ? $t('Ты сыграл точнее себя тогдашнего') : res === 'd' ? (p.kind === 'held' && loss < 2 ? $t('Ты снова нашёл свой лучший ход') : $t('Оба хода почти равны')) : $t('Тогда ты играл здесь сильнее');
   const said = String(p.n.text || '');
   D.slab({ say: true, cls: res === 'w' ? 'win' : res === 'l' ? 'mistake' : undefined, inv: res === 'd', big, label,
-    text: $t`<div class="shd-mv"><p><b>Ты:</b> ${D.rich(C.fig(u.san))}, ${pct(loss)}</p><p><b>Тень:</b> ${D.rich(C.fig(m.san))}, ${pct(p.loss)}</p>${best !== u.lan && best !== m.lan ? $t`<p><b>Stockfish:</b> ${D.rich(bestSan)}</p>` : ''}</div>${p.kind === 'err' && said ? `<p class="tipx">${D.rich(C.fig(said))}</p>` : ''}` });
+    text: $t`<div class="shd-mv"><p><b>Ты:</b> ${D.rich(C.fig(u.san))}, ${pct(loss)}</p><p><b>Тень:</b> ${D.rich(C.fig(m.san))}, ${pct(p.loss)}</p>${best !== u.lan && best !== m.lan ? $t`<p><b>Stockfish:</b> ${D.rich(bestSan)}</p>` : ''}</div>${p.kind === 'err' && said ? `<p class="tipx">${D.rich(C.fig($t`О ходе тени ${m.san}: ${said[0].toLowerCase() + said.slice(1)}`))}</p>` : ''}` });
   const last = x.idx >= x.d.keys.length;
   $('#acts').innerHTML = $t`<button id="og">Открыть партию</button><button class="pri" id="nx">${last ? $t('Итоги дуэли') : $t('Следующий раунд')}</button>`;
   $('#og').onclick = () => D.openGame(p.g, p.i + 1);
