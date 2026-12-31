@@ -29,7 +29,7 @@ export function parse(text) {
   if (obj(d) && obj(d.db) && !Array.isArray(d.games)) d = d.db; // на случай обёртки { db: … }
   if (!obj(d) || !Array.isArray(d.games) || !obj(d.srs)) return { error: $t('В файле нет партий и прогресса ChessCoach.') };
   if (d.games.some(g => !obj(g) || typeof g.id !== 'string' || !Array.isArray(g.moves))) return { error: $t('Партии в файле повреждены.') };
-  for (const [k, t] of [['nicks', Array.isArray], ['days', obj], ['tac', x => x === null || obj(x)], ['rush', x => x === null || obj(x)]]) if (k in d && !t(d[k])) return { error: $t('Файл повреждён: поле ') + k + '.' };
+  for (const [k, t] of [['nicks', Array.isArray], ['days', obj], ['tac', x => x === null || obj(x)], ['rush', x => x === null || obj(x)], ['shadow', x => x === null || obj(x)]]) if (k in d && !t(d[k])) return { error: $t('Файл повреждён: поле ') + k + '.' };
   return { db: d };
 }
 // Что в копии, коротко: для подтверждения перед заменой.
@@ -111,6 +111,20 @@ export function merge(cur, inc) {
       best5: Math.max(a.best5 || 0, b.best5 || 0),
       runs: [...rmap.values()].sort((x, y) => (x.at || 0) - (y.at || 0)).slice(-50),
     };
+  }
+
+  // «Дуэль с тенью»: по дню берём дуэль, где сыграно больше (законченная важнее), победы над тенью — большее число.
+  if (obj(cur.shadow) || obj(inc.shadow)) {
+    const a = obj(cur.shadow) ? cur.shadow : {}, b = obj(inc.shadow) ? inc.shadow : {}, days = {}, beat = {};
+    for (const src of [a.days, b.days]) for (const [d, x] of Object.entries(obj(src) ? src : {})) {
+      if (BAD.has(d) || !obj(x) || !Array.isArray(x.r) || !Array.isArray(x.keys)) continue;
+      const o = days[d];
+      if (!o || (x.done && !o.done) || (!!x.done === !!o.done && x.r.length > o.r.length)) days[d] = x;
+    }
+    for (const src of [a.beat, b.beat]) for (const [m, n] of Object.entries(obj(src) ? src : {})) if (!BAD.has(m) && typeof n === 'number') beat[m] = Math.max(beat[m] || 0, n);
+    const gen = [a.gen, b.gen].filter(g => typeof g === 'string').sort().at(-1) ?? null;
+    const rematch = [...new Set([...(Array.isArray(a.rematch) ? a.rematch : []), ...(Array.isArray(b.rematch) ? b.rematch : [])].filter(k => typeof k === 'string'))].slice(0, 6);
+    out.shadow = { gen, beat, days, rematch };
   }
 
   if (cur.tac || inc.tac) {

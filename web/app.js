@@ -32,6 +32,7 @@ import * as Titlebar from './titlebar.js';
 import * as Proof from './proof.js';
 import * as Progress from './progress.js';
 import * as Today from './today.js';
+import * as Shadow from './shadow.js';
 import * as Endings from './endings-ui.js';
 import * as Play from './play.js';
 import { sliced } from './idle.js';
@@ -396,7 +397,7 @@ function jobLabel() {
 // ---------- доска ----------
 const dests = ch => { const m = new Map(); for (const x of ch.moves({ verbose: true })) { if (!m.has(x.from)) m.set(x.from, []); m.get(x.from).push(x.to); } return m; };
 const col = c => c === 'w' ? 'white' : 'black';
-const BRUSH = { best: { key: 'best', color: '#4f9a1c', opacity: .95, lineWidth: 13 }, live: { key: 'live', color: '#0d0d0e', opacity: .6, lineWidth: 11 }, foe: { key: 'foe', color: '#e3321f', opacity: .95, lineWidth: 13 } };
+const BRUSH = { best: { key: 'best', color: '#4f9a1c', opacity: .95, lineWidth: 13 }, live: { key: 'live', color: '#0d0d0e', opacity: .6, lineWidth: 11 }, foe: { key: 'foe', color: '#e3321f', opacity: .95, lineWidth: 13 }, shadow: { key: 'shadow', color: '#8a63d2', opacity: .9, lineWidth: 12 } };
 function makeBoard(el, onMove) {
   return Chessground(el, {
     coordinates: true, animation: { duration: 180 }, highlight: { lastMove: true, check: true }, premovable: { enabled: false },
@@ -1244,13 +1245,14 @@ function example(el, k) {
 let run = null; // серия задач: выбранная тема и итоги
 function renderTrain() {
   tr = run = null;
+  const shp = Shadow.plan();
   const st = tac(), own = ownThemes(), all = puzzles().length, due = duePuzzles().length, rep = dueTacs().length, top = needed().slice(0, 4), rest = Object.keys(T.KINDS).filter(k => !top.includes(k));
   const card = k => { const [n, ok] = st.th[k] || [0, 0], m = T.ownCount(own, k); return `<button class="egc" data-k="${k}"><span class="mini"></span><b>${T.KINDS[k].name}</b><span class="egg2">${[top.includes(k) && plural(m, $t('ошибка'), $t('ошибки'), $t('ошибок')) + $t(' в партиях'), n ? $t`решено ${ok} из ${n}` : top.includes(k) ? '' : $t('ещё не решал')].filter(Boolean).join(', ')}</span></button>`; };
   const X = i => 100 * i / Math.max(1, st.h.length - 1), lo = Math.min(...st.h), hi = Math.max(...st.h);
   main.innerHTML = $t`<div class="egs"><div class="oph"><div><h1>Тактика</h1><p>${top.length ? $t('Задачи подобраны под твой уровень. Чаще других попадаются темы, на которых ты ошибаешься в партиях.') : $t('Задачи подобраны под твой уровень. Когда разберёшь свои партии, программа начнёт чаще давать темы, на которых ты ошибаешься.')}</p></div><div class="row"><button class="btn" id="rush">На скорость</button><button class="btn pri" id="solve">Решать</button></div></div>
   <section class="duo"><div><b>${st.r}</b><h3>Твой рейтинг в задачах</h3><p class="mut">${st.n ? $t`С первой попытки решено ${st.ok} из ${st.n}.` : $t('Это начальная оценка. Первые задачи быстро её уточнят.')}${rep ? $t` ${plural(rep, $t('задача ждёт'), $t('задачи ждут'), $t('задач ждут'))} повторения.` : ''}</p>${st.h.length > 4 ? `<svg class="rline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${st.h.map((v, i) => X(i) + ',' + (hi > lo ? 96 - 92 * (v - lo) / (hi - lo) : 50)).join(' ')}"/></svg>` : ''}</div>
   <div><b>${due}</b><h3>${isEn ? (due === 1 ? 'mistake to fix' : 'mistakes to fix') : isUk ? (due % 10 === 1 && due % 100 !== 11 ? 'Своя помилка чекає на виправлення' : due % 10 >= 2 && due % 10 <= 4 && (due % 100 < 12 || due % 100 > 14) ? 'Свої помилки чекають на виправлення' : 'Своїх помилок чекають на виправлення') : due % 10 === 1 && due % 100 !== 11 ? 'Своя ошибка ждёт исправления' : 'Своих ошибок ждут исправления'}</h3><p class="mut">${all ? $t('Позиции из твоих партий, где был ход лучше.') : $t('Разбери свою партию, и здесь появятся позиции, где был ход лучше.')}</p>${due ? $t('<button class="btn" id="mist">Исправить</button>') : ''}</div></section>
-  ${top.length ? $t`<section class="inv"><h2>Тебе нужнее всего</h2><div class="egg">${top.map(card).join('')}</div></section>` : ''}
+  ${(shp ? $t`<section class="shd-tr"><button class="egc" id="shd"><b>Дуэль с тенью</b><span class="egg2">${esc(shp.sub)}</span></button></section>` : '') + (top.length ? $t`<section class="inv"><h2>Тебе нужнее всего</h2><div class="egg">${top.map(card).join('')}</div></section>` : '')}
   <section><h2>Зал расчёта</h2><div class="calc-grid">
     <button class="egc" id="cg-threat"><b>Зачем он так пошёл?</b><span class="egg2">Найди угрозу соперника до своего хода</span></button>
     <button class="egc" id="cg-filter"><b>Тактика или спокойный ход?</b><span class="egg2">Половина позиций — без выигрывающего удара</span></button>
@@ -1259,7 +1261,7 @@ function renderTrain() {
   </div></section>
   <section><h2>${top.length ? $t('Остальные темы') : $t('Темы')}</h2><div class="egg">${rest.map(card).join('')}</div></section></div>`;
   main.querySelectorAll('[data-k]').forEach(b => { example(b.firstChild, b.dataset.k); b.onclick = () => startTac(b.dataset.k); });
-  $('#solve').onclick = () => startTac(); $('#rush').onclick = () => Rush.open(); if ($('#mist')) $('#mist').onclick = () => renderMist();
+  $('#solve').onclick = () => startTac(); $('#rush').onclick = () => Rush.open(); if ($('#shd')) $('#shd').onclick = () => Shadow.start(); if ($('#mist')) $('#mist').onclick = () => renderMist();
   $('#cg-threat').onclick = () => Calc.openThreat();
   $('#cg-filter').onclick = () => Calc.openFilter();
   $('#cg-blind').onclick = () => Calc.openBlind();
@@ -1495,7 +1497,7 @@ addEventListener('beforeunload', () => { if (Play.hasClock()) Play.clockStop(); 
 
 function render() { ({ today: Today.renderToday, library: renderLibrary, play: Play.renderPlay, openings: renderOpenings, endings: Endings.renderEndings, review: renderReview, train: renderTrain, progress: Progress.renderProgress })[view](); }
 function go(v) {
-  view = v; stopLive(); Voice.stop(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Calc.stop(); Think.stop(); Traps.stop(); demoId++; $('.tip').style.display = 'none';
+  view = v; stopLive(); Voice.stop(); Play.clockStop(); tr = run = les = opn = null; Endings.reset(); Today.clearFlow(); Rush.stop(); Shadow.stop(); Calc.stop(); Think.stop(); Traps.stop(); demoId++; $('.tip').style.display = 'none';
   if (byMouse) main.focus({ preventScroll: true });
   $('#more').classList.toggle('on', MORE.includes(v));
   document.querySelectorAll('#nav button[data-v]').forEach(b => { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
@@ -1517,8 +1519,9 @@ function moreSheet() {
 }
 Progress.init({ main, db: () => db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY });
 Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => { Today.mark(k); if (k === 'e') Proof.log(db, ['endgame']); }, jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
-Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, save, running: () => running, autoIds, syncBtn, bindSync, canSync, FOE });
+Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, shadow: Shadow, save, running: () => running, autoIds, syncBtn, bindSync, canSync, FOE });
 Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, badReplies: () => new Set(R.holes().map(h => h.last).filter(Boolean)), FOE });
+Shadow.init({ db: () => db, view: () => view, save, mark: k => Today.mark(k), planned: k => Today.planned(k), log: th => Proof.log(db, th), go, openGame, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, ico, cs, esc, rich, engine, sound, toast });
 Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark: k => Today.mark(k), go, openBoard, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, sound, ico, cs });
 Calc.init({ main, db: () => db, view: () => view, rating: () => tac().r, go, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, ico, cs, esc, rich, engine });
 Think.init({ main, db: () => db, view: () => view, rating: () => tac().r, positions: () => puzzles(), go, save, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, ico, cs, esc, rich, engine });
