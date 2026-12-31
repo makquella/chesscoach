@@ -21,6 +21,8 @@ export function adjustRating(elo, isChessCom) {
   return Math.round(r + bias);
 }
 export const BROWSER = typeof window === 'undefined' || !window.chrome?.webview;
+// Программа для macOS (mac/): та же оболочка, что на Windows, но окно системное и без автообновления.
+export const MAC = !BROWSER && !!window.chrome.webview.mac;
 const WEB = BROWSER ? $t('Maia в браузере недоступна (нужна сеть для первого запуска ONNX)') : '';
 const MOVE = /^info string ([a-h][1-8][a-h][1-8][qrbn]?)\s.*?\(P:\s*([\d.]+)%\)/;
 

@@ -1,4 +1,4 @@
-# Сборка ChessCoach.exe на Windows и релиз на GitHub.
+# Сборка ChessCoach.exe на Windows и ChessCoach-mac.zip на macOS, релиз на GitHub.
 # Сама запускается после каждого слияния в main, если менялась программа (host, web, vendor, build.ps1):
 # номер версии ставится сам, v1.0.<номер запуска>.
 # Вручную: отправь тег вида v1.2.0 или нажми Run workflow во вкладке Actions и впиши тег.
@@ -8,7 +8,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths: ['host/**', 'web/**', 'vendor/**', 'build.ps1', '.github/workflows/release.yml']
+    paths: ['host/**', 'web/**', 'vendor/**', 'build.ps1', 'mac/**', '.github/workflows/release.yml']
   workflow_dispatch:
     inputs:
       tag:
@@ -25,10 +25,17 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     env:
       TAG: ${{ github.event.inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('v1.0.{0}', github.run_number) }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Тег для сборки Mac
+        id: tag
+        shell: pwsh
+        run: '"tag=$env:TAG" >> $env:GITHUB_OUTPUT'
 
       - name: Сборка exe
         shell: powershell
@@ -46,6 +53,40 @@ jobs:
             out/ChessCoach.exe
             LICENSE
           body: |
-            Скачай ChessCoach.exe, положи куда удобно и запусти. Установка не нужна, данные хранятся в папке ChessCoach твоего профиля Windows.
-            Нужен Windows 10 или 11 (WebView2 уже есть в системе).
+            **Windows:** скачай ChessCoach.exe, положи куда удобно и запусти. Установка не нужна, данные хранятся в папке ChessCoach твоего профиля Windows. Нужен Windows 10 или 11 (WebView2 уже есть в системе).
+            **macOS:** скачай ChessCoach-mac.zip, распакуй и перетащи Chess Coach в «Программы». Программа не подписана платным сертификатом Apple, поэтому первый запуск через «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть» (подробно в README). Нужен macOS 12 или новее, Maia работает на Mac с Apple Silicon.
             ChessCoach распространяется под GNU GPL v3 (файл LICENSE), исходный код: https://github.com/makquella/chesscoach. Внутри Stockfish (https://stockfishchess.org), тоже под GPL v3.
+
+  # Приложение для macOS собирается после exe и докладывается в тот же релиз. Если сборка Mac не удалась, exe всё равно в релизе.
+  mac:
+    needs: build
+    runs-on: macos-15
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Кэш Lc0
+        id: lc0
+        uses: actions/cache@v4
+        with:
+          path: obj/lc0-bin
+          key: lc0-v0.32.0-${{ runner.arch }}-${{ hashFiles('mac/lc0.sh') }}
+
+      - name: Сборка Lc0
+        if: steps.lc0.outputs.cache-hit != 'true'
+        run: |
+          brew install meson ninja
+          mkdir -p obj/lc0-bin
+          mac/lc0.sh "$PWD/obj/lc0-bin/lc0"
+
+      - name: Сборка приложения
+        run: LC0="$PWD/obj/lc0-bin/lc0" mac/build.sh "$PWD/out" "$TAG"
+
+      - name: Проверка запуском
+        run: mac/selftest.sh "$PWD/out/ChessCoach.app" "$PWD/out/selftest"
+
+      - name: В релиз
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" out/ChessCoach-mac.zip --clobber
