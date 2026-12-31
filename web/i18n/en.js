@@ -1418,5 +1418,11 @@ export default {
  "Maia работает только в программе для Windows": "Maia only works in the Windows app",
  "Stockfish не запустился": "Stockfish failed to start",
  "неверный запрос": "invalid request",
- "разрешены только https:// или http://localhost": "only https:// or http://localhost are allowed"
+ "разрешены только https:// или http://localhost": "only https:// or http://localhost are allowed",
+ "минута": "minute",
+ "позиция": "position",
+ "Пройдено: {0}": "Done: {0}",
+ "день подряд": "day in a row",
+ "дня подряд": "days in a row",
+ "дней подряд": "days in a row",
 };

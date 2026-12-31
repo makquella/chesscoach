@@ -100,7 +100,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKNaviga
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let a = NSAlert(); a.messageText = message
-        a.addButton(withTitle: "OK"); a.addButton(withTitle: Lang.t("Отмена", "Cancel"))
+        a.addButton(withTitle: "OK"); a.addButton(withTitle: Lang.t("Отмена", "Cancel", "Скасувати"))
         a.beginSheetModal(for: window!) { r in completionHandler(r == .alertFirstButtonReturn) }
     }
 
@@ -108,7 +108,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKNaviga
         let a = NSAlert(); a.messageText = prompt
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24)); f.stringValue = defaultText ?? ""
         a.accessoryView = f
-        a.addButton(withTitle: "OK"); a.addButton(withTitle: Lang.t("Отмена", "Cancel"))
+        a.addButton(withTitle: "OK"); a.addButton(withTitle: Lang.t("Отмена", "Cancel", "Скасувати"))
         a.beginSheetModal(for: window!) { r in completionHandler(r == .alertFirstButtonReturn ? f.stringValue : nil) }
     }
 

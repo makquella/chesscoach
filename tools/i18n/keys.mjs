@@ -2,6 +2,7 @@
 // в каком их ищет web/i18n.js (вставки ${…} становятся {0}, {1}, …). Без зависимостей:
 // маленький разборщик понимает строки, шаблоны с вложенными ${…}, комментарии и регулярки.
 //   node tools/i18n/keys.mjs            — список ключей без перевода в web/i18n/en.js
+//   node tools/i18n/keys.mjs --lang uk  — то же для web/i18n/uk.js
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,9 +68,10 @@ export function keys() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const en = (await import('../../web/i18n/en.js')).default, ks = keys();
+  const lang = process.argv.includes('--lang') ? process.argv[process.argv.indexOf('--lang') + 1] : 'en';
+  const en = (await import(`../../web/i18n/${lang}.js`)).default, ks = keys();
   const miss = [...ks].filter(k => !(k in en)), extra = Object.keys(en).filter(k => !ks.has(k));
-  console.log(`${ks.size} строк, без перевода ${miss.length}, лишних в en.js ${extra.length}`);
+  console.log(`${ks.size} строк, без перевода ${miss.length}, лишних в ${lang}.js ${extra.length}`);
   for (const k of miss) console.log('нет: ' + JSON.stringify(k));
   for (const k of extra) console.log('лишняя: ' + JSON.stringify(k));
   if (process.argv.includes('--json')) fs.writeFileSync(process.argv[process.argv.indexOf('--json') + 1], JSON.stringify([...ks], null, 1));

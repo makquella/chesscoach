@@ -36,7 +36,7 @@ import * as Endings from './endings-ui.js';
 import * as Play from './play.js';
 import { sliced } from './idle.js';
 import * as DayPlan from './dayplan.js';
-import { $t, plural, isEn, LOC, LANG, setLang } from './i18n.js';
+import { $t, plural, isEn, isUk, tr3, LOC, LANG, setLang } from './i18n.js';
 
 const $ = s => document.querySelector(s), main = $('#main');
 // Тексты из index.html на выбранном языке. Оболочке exe язык нужен для её собственных окон.
@@ -1061,8 +1061,8 @@ addEventListener('drop', e => { dz(false); if (e.dataTransfer.files.length) { e.
 
 function settings() {
   const opt = (k, v, t, extra = '') => `<button data-${k}="${v}" class="${(k === 'vo' ? !!db.voice : db[{ th: 'theme', bd: 'board', pr: 'preset', dv: 'device', au: 'auto', sn: 'sound', vo: 'voice' }[k]]) === v ? 'on' : ''}" ${extra}>${t}</button>`;
-  const lang = `<div><h3>${$t('Язык')} · Language</h3><div class="opt"><button data-lang="ru" class="${LANG === 'ru' ? 'on' : ''}" lang="ru">Русский</button><button data-lang="en" class="${LANG === 'en' ? 'on' : ''}" lang="en">English</button></div></div>`;
-  const d = dialog($t`<h2>Настройки</h2><div class="set"><div><h3>Тема</h3><div class="opt">${opt('th', 'white', isEn ? 'Light' : 'Белые')}${opt('th', 'black', isEn ? 'Dark' : 'Чёрные')}${opt('th', 'auto', BROWSER || MAC ? $t('Как в системе') : $t('Как в Windows'))}</div></div>
+  const lang = `<div><h3>${$t('Язык')} · Language</h3><div class="opt"><button data-lang="ru" class="${LANG === 'ru' ? 'on' : ''}" lang="ru">Русский</button><button data-lang="en" class="${LANG === 'en' ? 'on' : ''}" lang="en">English</button><button data-lang="uk" class="${LANG === 'uk' ? 'on' : ''}" lang="uk">Українська</button></div></div>`;
+  const d = dialog($t`<h2>Настройки</h2><div class="set"><div><h3>Тема</h3><div class="opt">${opt('th', 'white', tr3('Белые', 'Light', 'Світла'))}${opt('th', 'black', tr3('Чёрные', 'Dark', 'Темна'))}${opt('th', 'auto', BROWSER || MAC ? $t('Как в системе') : $t('Как в Windows'))}</div></div>
   <div><h3>Доска</h3><div class="opt bd">${Object.entries(BOARDS).map(([k, n]) => opt('bd', k, '', `data-board="${k}" aria-label="${n}" title="${n}"`)).join('')}</div></div>
   <div><h3>Глубина разбора</h3><div class="opt">${Object.entries(PRESETS).filter(([k]) => k !== 'phone' || BROWSER || db.preset === k).map(([k, p]) => opt('pr', k, $t`${p.name}, гл. ${p.depth}`)).join('')}</div></div>
   ${BROWSER ? '' : $t`<div><h3>Maia считает на</h3><div class="opt">${opt('dv', 'gpu', $t('Видеокарте'))}${opt('dv', 'cpu', $t('Процессоре'))}</div></div>
@@ -1249,7 +1249,7 @@ function renderTrain() {
   const X = i => 100 * i / Math.max(1, st.h.length - 1), lo = Math.min(...st.h), hi = Math.max(...st.h);
   main.innerHTML = $t`<div class="egs"><div class="oph"><div><h1>Тактика</h1><p>${top.length ? $t('Задачи подобраны под твой уровень. Чаще других попадаются темы, на которых ты ошибаешься в партиях.') : $t('Задачи подобраны под твой уровень. Когда разберёшь свои партии, программа начнёт чаще давать темы, на которых ты ошибаешься.')}</p></div><div class="row"><button class="btn" id="rush">На скорость</button><button class="btn pri" id="solve">Решать</button></div></div>
   <section class="duo"><div><b>${st.r}</b><h3>Твой рейтинг в задачах</h3><p class="mut">${st.n ? $t`С первой попытки решено ${st.ok} из ${st.n}.` : $t('Это начальная оценка. Первые задачи быстро её уточнят.')}${rep ? $t` ${plural(rep, $t('задача ждёт'), $t('задачи ждут'), $t('задач ждут'))} повторения.` : ''}</p>${st.h.length > 4 ? `<svg class="rline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${st.h.map((v, i) => X(i) + ',' + (hi > lo ? 96 - 92 * (v - lo) / (hi - lo) : 50)).join(' ')}"/></svg>` : ''}</div>
-  <div><b>${due}</b><h3>${isEn ? (due === 1 ? 'mistake to fix' : 'mistakes to fix') : due % 10 === 1 && due % 100 !== 11 ? 'Своя ошибка ждёт исправления' : 'Своих ошибок ждут исправления'}</h3><p class="mut">${all ? $t('Позиции из твоих партий, где был ход лучше.') : $t('Разбери свою партию, и здесь появятся позиции, где был ход лучше.')}</p>${due ? $t('<button class="btn" id="mist">Исправить</button>') : ''}</div></section>
+  <div><b>${due}</b><h3>${isEn ? (due === 1 ? 'mistake to fix' : 'mistakes to fix') : isUk ? (due % 10 === 1 && due % 100 !== 11 ? 'Своя помилка чекає на виправлення' : due % 10 >= 2 && due % 10 <= 4 && (due % 100 < 12 || due % 100 > 14) ? 'Свої помилки чекають на виправлення' : 'Своїх помилок чекають на виправлення') : due % 10 === 1 && due % 100 !== 11 ? 'Своя ошибка ждёт исправления' : 'Своих ошибок ждут исправления'}</h3><p class="mut">${all ? $t('Позиции из твоих партий, где был ход лучше.') : $t('Разбери свою партию, и здесь появятся позиции, где был ход лучше.')}</p>${due ? $t('<button class="btn" id="mist">Исправить</button>') : ''}</div></section>
   ${top.length ? $t`<section class="inv"><h2>Тебе нужнее всего</h2><div class="egg">${top.map(card).join('')}</div></section>` : ''}
   <section><h2>Зал расчёта</h2><div class="calc-grid">
     <button class="egc" id="cg-threat"><b>Зачем он так пошёл?</b><span class="egg2">Найди угрозу соперника до своего хода</span></button>

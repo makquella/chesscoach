@@ -1,11 +1,11 @@
 // Голосовой тренер: читает вслух разбор ходов, решения задач и предупреждения тренера по-русски.
 // Синтез речи встроен в браузер и Windows (Web Speech API): без сети и без сервера.
-import { $t, isEn } from './i18n.js';
+import { $t, isEn, isUk } from './i18n.js';
 // По-английски поля читаются как есть: «e5», а фигуры называются английскими словами.
-const LET = isEn ? { a: 'a', b: 'b', c: 'c', d: 'd', e: 'e', f: 'f', g: 'g', h: 'h' } : { a: 'а', b: 'бэ', c: 'цэ', d: 'дэ', e: 'е', f: 'эф', g: 'жэ', h: 'аш' };
-const NUM = isEn ? ['', '1', '2', '3', '4', '5', '6', '7', '8'] : ['', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь'];
-const PIECE = isEn ? { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' } : { K: 'король', Q: 'ферзь', R: 'ладья', B: 'слон', N: 'конь' };
-const PROMO = isEn ? PIECE : { Q: 'ферзя', R: 'ладью', B: 'слона', N: 'коня' };
+const LET = isEn ? { a: 'a', b: 'b', c: 'c', d: 'd', e: 'e', f: 'f', g: 'g', h: 'h' } : isUk ? { a: 'а', b: 'бе', c: 'це', d: 'де', e: 'е', f: 'еф', g: 'же', h: 'аш' } : { a: 'а', b: 'бэ', c: 'цэ', d: 'дэ', e: 'е', f: 'эф', g: 'жэ', h: 'аш' };
+const NUM = isEn ? ['', '1', '2', '3', '4', '5', '6', '7', '8'] : isUk ? ['', 'один', 'два', 'три', 'чотири', 'пʼять', 'шість', 'сім', 'вісім'] : ['', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь'];
+const PIECE = isEn ? { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' } : isUk ? { K: 'король', Q: 'ферзь', R: 'тура', B: 'слон', N: 'кінь' } : { K: 'король', Q: 'ферзь', R: 'ладья', B: 'слон', N: 'конь' };
+const PROMO = isEn ? PIECE : isUk ? { Q: 'ферзя', R: 'туру', B: 'слона', N: 'коня' } : { Q: 'ферзя', R: 'ладью', B: 'слона', N: 'коня' };
 const FIG = Object.fromEntries([...'♔♕♖♗♘'].flatMap((c, i) => [[c, PIECE['KQRBN'[i]]], [String.fromCharCode(c.charCodeAt(0) + 6), PIECE['KQRBN'[i]]]]));
 
 export const square = sq => isEn ? sq : `${LET[sq[0]]} ${NUM[+sq[1]]}`;
@@ -45,8 +45,8 @@ export function speech(html) {
 
 // Лучший русский голос из доступных: сначала известные качественные, потом любой русский.
 export function pickVoice(list) {
-  const ru = (list || []).filter(v => (isEn ? /^en/i : /^ru/i).test(v.lang || ''));
-  return ru.find(v => (isEn ? /google|samantha|daniel|aria|jenny|guy|zira|david/i : /google|milena|yuri|irina|pavel|svetlana|dmitry|dariya/i).test(v.name || '')) || ru[0] || null;
+  const ru = (list || []).filter(v => (isEn ? /^en/i : isUk ? /^uk/i : /^ru/i).test(v.lang || ''));
+  return ru.find(v => (isEn ? /google|samantha|daniel|aria|jenny|guy|zira|david/i : isUk ? /google|lesya|polina|ostap|natalia/i : /google|milena|yuri|irina|pavel|svetlana|dmitry|dariya/i).test(v.name || '')) || ru[0] || null;
 }
 
 let on = false, voice = null;
@@ -68,6 +68,6 @@ export function say(html) {
   const t = speech(html); if (!t) return;
   stop();
   const u = new globalThis.SpeechSynthesisUtterance(t);
-  u.lang = isEn ? 'en-US' : 'ru-RU'; u.rate = 1.05; if (voice) u.voice = voice;
+  u.lang = isEn ? 'en-US' : isUk ? 'uk-UA' : 'ru-RU'; u.rate = 1.05; if (voice) u.voice = voice;
   synth().speak(u);
 }

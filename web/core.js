@@ -1,7 +1,7 @@
 // Чистая шахматная логика: оценки, классы ходов, точность, подсказки тренера.
 import { Chess } from './lib/chess.js';
 import { VAL, gainOf, see, fig, uciMove, idea, why } from './explain.js';
-import { $t, isEn } from './i18n.js';
+import { $t, isEn, isUk } from './i18n.js';
 export { FIG, fig, uciMove, THEMES, tip, idea, see } from './explain.js';
 
 export const CLS = {
@@ -204,7 +204,7 @@ export function phases(mvs) {
 }
 
 // ---------- объяснения ----------
-const GEN = isEn ? { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' } : { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя' };
+const GEN = isEn ? { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' } : isUk ? { p: 'пішака', n: 'коня', b: 'слона', r: 'тури', q: 'ферзя' } : { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя' };
 // Материальный итог варианта для стороны color; вариант обрывается на спокойной позиции.
 export function swing(fen, pv, color) {
   const ch = new Chess(fen); let sum = 0, quiet = 0, first = null;

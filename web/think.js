@@ -4,7 +4,7 @@
 import { Chess } from './lib/chess.js';
 import * as C from './core.js';
 import * as T from './tactics.js';
-import { $t, isEn } from './i18n.js';
+import { $t, isEn, plural } from './i18n.js';
 
 export const MAX_CANDS = 3;
 export const NEAR = 5; // ход не хуже лучшего на столько процентов шансов считается равноценным
@@ -153,7 +153,7 @@ async function finish(s, chosen) {
   const why = res.choseBest ? $t('Лучший ход был среди кандидатов, и ты его выбрал.')
     : res.sawBest ? $t`Лучший ход ${rich(bestSan)} был в твоём списке, но ты выбрал другой и теряешь ${res.loss}% шансов.`
     : $t`Лучший ход ${rich(bestSan)} (${KIND[kind]}) ты даже не рассматривал. Выбранный ход теряет ${res.loss}% шансов.`;
-  slab({ cls: res.choseBest ? 'best' : res.sawBest ? 'inaccuracy' : 'mistake', big: head, label: isEn ? `${db.think.n} ${db.think.n === 1 ? 'position' : 'positions'} done` : `${db.think.n} ${db.think.n % 10 === 1 && db.think.n % 100 !== 11 ? 'позиция' : 'позиций'} пройдено`,
+  slab({ cls: res.choseBest ? 'best' : res.sawBest ? 'inaccuracy' : 'mistake', big: head, label: isEn ? `${db.think.n} ${db.think.n === 1 ? 'position' : 'positions'} done` : $t`Пройдено: ${plural(db.think.n, $t('позиция'), $t('позиции'), $t('позиций'))}`,
     text: $t`<p>${why}</p><p class="mut">${s.cands.map(c => `${rich(C.fig(c.san))} ${Math.round(c.win)}%`).join(' · ')} · лучший ${rich(bestSan)} ${Math.round(bestWin)}%</p>${sum ? `<p class="tipx">${sum.text}</p>` : ''}` });
   setBoard(s.cg, s.fen, { orient: col(s.me), movable: false, shapes: [...s.cands.map(c => arrow(c.uci, 'live')), arrow(best, 'best')] });
   $('#acts').innerHTML = $t('<button class="pri" id="tnx">Следующая позиция</button>');
