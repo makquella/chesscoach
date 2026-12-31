@@ -42,7 +42,9 @@ final class SelfTest {
       wv.postMessage('maiauci position startpos'); wv.postMessage('maiauci go nodes 1');
       const b = await p; if (b.hit.startsWith('maiaexit')) throw new Error(b.hit);
       if (!b.seen.length) throw new Error('no (P:) lines');
-      return { id: u.seen[0] || '', best: b.hit, moves: b.seen.length, sample: b.seen[0] };
+      const top = b.seen.map(l => { const m = /info string (\\S+)\\s.*?\\(P:\\s*([\\d.]+)%\\)/.exec(l); return m ? [m[1], +m[2]] : null; })
+        .filter(Boolean).sort((x, y) => y[1] - x[1]).slice(0, 3);
+      return { id: u.seen[0] || '', best: b.hit, moves: b.seen.length, top };
     });
     await step('save', async () => {
       let p = listen(s => s === 'gamesaved selftest1' || s.startsWith('savefail'), 10000);
@@ -60,6 +62,19 @@ final class SelfTest {
       const p = listen(s => s.startsWith('cc 9998 '), 5000);
       wv.postMessage('cc 9998 ../etc/games/archives');
       return { reply: (await p).hit };
+    });
+    // Весь путь как у пользователя: «Пример: партия Морфи» разбирается движком программы (основной процесс и пул),
+    // разбор сохраняется в файл. Ждём ответа gamesaved на этот разбор.
+    await step('review', async () => {
+      const count = {}; const tally = e => { const k = String(e.data).split(' ')[0]; count[k] = (count[k] || 0) + 1; };
+      wv.addEventListener('message', tally);
+      try {
+        const p = listen(s => s.startsWith('gamesaved ') && s !== 'gamesaved selftest1', 240000);
+        const b = document.getElementById('sample'); if (!b) throw new Error('no sample button');
+        b.click();
+        const g = await p; await new Promise(ok => setTimeout(ok, 1500));
+        return { saved: g.hit, messages: count, screen: (document.querySelector('main') || document.body).innerText.slice(0, 200) };
+      } finally { wv.removeEventListener('message', tally); }
     });
     return JSON.stringify(r);
     """

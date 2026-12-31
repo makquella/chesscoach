@@ -12,7 +12,7 @@ num=$(echo "$ver" | sed -E 's/^v//; s/[^0-9.].*$//'); [ -n "$num" ] || num=1.0.0
 
 # Stockfish 19, официальная сборка для macOS (сама выбирает лучший набор инструкций процессора, arm64 и x86_64).
 SF_URL=https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-macos-universal.tar.gz
-SF_SHA256=${SF_SHA256:-}
+SF_SHA256=${SF_SHA256:-a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd1957adaa77}
 
 obj=$root/obj/mac
 rm -rf "$obj"; mkdir -p "$obj" "$out"
