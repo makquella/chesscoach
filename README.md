@@ -44,7 +44,7 @@ A regular game review tells you where you went wrong. Chess Coach explains **why
 | Where the analysis runs | **On your computer**, Stockfish 19 works offline too | On chess.com servers |
 | Where your games are kept | In a folder on your disk, no account | In your chess.com account |
 
-**And Lichess?** Lichess already gives free Stockfish analysis of any game and lets you replay the mistakes from that game. Chess Coach works across all your games at once: it gathers mistakes from chess.com and Lichess in one place, brings them back as puzzles a day later and builds the daily plan from the themes where you lose the most points.
+**And Lichess?** Lichess already gives free Stockfish analysis of any game and lets you replay the mistakes from that game. Chess Coach works across all your recent games at once (for Lichess, the last two months): it gathers mistakes from chess.com and Lichess in one place, brings them back as puzzles a day later and builds the daily plan from the themes where you lose the most points.
 
 ## What's inside
 
