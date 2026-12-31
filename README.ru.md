@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.exe"><img alt="Скачать ChessCoach.exe для Windows" src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-ChessCoach.exe-0d0d0e?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach-mac.zip"><img alt="Скачать Chess Coach для macOS" src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-macOS-0d0d0e?style=for-the-badge&logo=apple&logoColor=white"></a>
   <a href="https://chesscoach-31r.pages.dev/"><img alt="Открыть в браузере" src="https://img.shields.io/badge/%D0%9E%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C-%D0%B2%20%D0%B1%D1%80%D0%B0%D1%83%D0%B7%D0%B5%D1%80%D0%B5-1fd3bd?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
   <a href="docs/ios-install.md"><img alt="Поставить на iPhone" src="https://img.shields.io/badge/iPhone-%D1%83%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BA%D0%B0-ffffff?style=for-the-badge&logo=apple&logoColor=black"></a>
 </p>
@@ -23,6 +24,7 @@
   <a href="https://github.com/makquella/chesscoach/actions/workflows/test.yml"><img alt="Тесты" src="https://github.com/makquella/chesscoach/actions/workflows/test.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="Лицензия GPL v3" src="https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-GPL%20v3-0d0d0e"></a>
   <img alt="Windows 10 и 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0d0d0e?logo=windows">
+  <img alt="macOS 12 и новее" src="https://img.shields.io/badge/macOS-12%2B-0d0d0e?logo=apple">
 </p>
 
 ---
@@ -104,9 +106,21 @@
 > [!NOTE]
 > Файл пока не подписан, поэтому при первом запуске Windows может показать окно «Система Windows защитила ваш компьютер». Нажми «Подробнее», потом «Выполнить в любом случае». Каждый релиз собирается из этого репозитория в [GitHub Actions](https://github.com/makquella/chesscoach/actions/workflows/release.yml), а его SHA-256 виден на странице релиза.
 
+### macOS
+
+1. Скачай [ChessCoach-mac.zip](https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach-mac.zip), распакуй и перетащи ChessCoach в «Программы».
+2. Первый запуск нужно разрешить: программа не подписана платным сертификатом Apple (как это сделать, ниже). Дальше она открывается как обычно.
+3. Впиши ник на chess.com или Lichess, как и в Windows.
+
+Нужен macOS 12 или новее. Это та же программа, что для Windows: родной Stockfish 19 на всех ядрах, Maia через Lc0 на видеокарте (Metal) или процессоре, те же данные и настройки. Maia работает на Mac с Apple Silicon (M1 и новее), на Mac с Intel играет Stockfish. Сама программа пока не обновляется: новую версию скачиваешь из Releases и заменяешь приложение, данные остаются.
+
+> [!NOTE]
+> **Первый запуск.** На macOS 15 и новее: открой ChessCoach, в окне «Не удалось проверить…» нажми «Готово», потом «Системные настройки → Конфиденциальность и безопасность», прокрути вниз и нажми «Всё равно открыть» рядом с ChessCoach. На macOS 12–14: правый клик по ChessCoach в «Программах» → «Открыть» → ещё раз «Открыть».
+> Или один раз выполни в Терминале: `xattr -dr com.apple.quarantine /Applications/ChessCoach.app`
+
 ## Приватность
 
-Партии, разборы и прогресс лежат в папке `%USERPROFILE%\ChessCoach` на твоём компьютере. В интернет программа ходит только за партиями по нику, к api.chess.com и lichess.org, и только читает. Если в настройках включить ИИ-тренера (по умолчанию он выключен), вопрос вместе с позицией уходит на адрес, который ты сам там укажешь: OpenAI API или свой Ollama.
+Партии, разборы и прогресс лежат на твоём компьютере: в папке `%USERPROFILE%\ChessCoach` в Windows и в `~/Library/Application Support/ChessCoach` на Mac. В интернет программа ходит только за партиями по нику, к api.chess.com и lichess.org, и только читает. Если в настройках включить ИИ-тренера (по умолчанию он выключен), вопрос вместе с позицией уходит на адрес, который ты сам там укажешь: OpenAI API или свой Ollama.
 
 ## Лицензия
 
@@ -127,6 +141,7 @@ Chess Coach распространяется под [GNU GPL v3](LICENSE): ко�
 - Как устроена разработка, проверки и выпуск: [docs/development.md](docs/development.md).
 - `ChessCoach.exe` собирается сам после каждого слияния в `main` и выкладывается в [Releases](https://github.com/makquella/chesscoach/releases/latest). Веб-версия собирается из `main` на Cloudflare Pages.
 - `build.ps1` — сборка встроенным в Windows компилятором C#.
+- `mac/` — приложение для macOS: окно на Swift с WKWebView, которое говорит с `web/` теми же сообщениями, что `host/Program.cs`. `mac/build.sh` собирает `ChessCoach.app` (Stockfish 19 universal, Lc0 из `mac/lc0.sh`, подпись ad-hoc), `mac/selftest.sh` запускает его в GitHub Actions и через мост страницы проверяет Stockfish, Maia и сохранение.
 - `host/` — окно и запуск движка, `web/` — интерфейс, `web/core.js` — правила оценки ходов.
 - `web/explain.js` — тренер: ищет вилки, связки, снятую защиту и другие причины ошибок и пишет о них текст.
 - `web/maia.js` — нейросети Maia (уровни 1100–1900) через Lc0. Видеокарта или процессор выбирается в настройках.

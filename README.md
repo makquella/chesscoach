@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.exe"><img alt="Download ChessCoach.exe for Windows" src="https://img.shields.io/badge/Download-ChessCoach.exe-0d0d0e?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach-mac.zip"><img alt="Download Chess Coach for macOS" src="https://img.shields.io/badge/Download-macOS-0d0d0e?style=for-the-badge&logo=apple&logoColor=white"></a>
   <a href="https://chesscoach-31r.pages.dev/"><img alt="Open in the browser" src="https://img.shields.io/badge/Open-in%20the%20browser-1fd3bd?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
   <a href="docs/ios-install.md"><img alt="Install on iPhone" src="https://img.shields.io/badge/iPhone-install-ffffff?style=for-the-badge&logo=apple&logoColor=black"></a>
 </p>
@@ -23,6 +24,7 @@
   <a href="https://github.com/makquella/chesscoach/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/makquella/chesscoach/actions/workflows/test.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-0d0d0e"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0d0d0e?logo=windows">
+  <img alt="macOS 12 and newer" src="https://img.shields.io/badge/macOS-12%2B-0d0d0e?logo=apple">
 </p>
 
 ---
@@ -104,9 +106,21 @@ Requires Windows 10 or 11. The app installs new versions on its own. The interfa
 > [!NOTE]
 > The file isn't signed yet, so on the first launch Windows may show “Windows protected your PC”. Click “More info”, then “Run anyway”. Every release is built from this repository in [GitHub Actions](https://github.com/makquella/chesscoach/actions/workflows/release.yml), and its SHA-256 is shown on the release page.
 
+### macOS
+
+1. Download [ChessCoach-mac.zip](https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach-mac.zip), unzip it and drag ChessCoach to Applications.
+2. The first launch needs your permission, because the app isn't signed with a paid Apple certificate (see below). After that it opens like any other app.
+3. Enter your chess.com or Lichess username, just like on Windows.
+
+Requires macOS 12 or newer. It's the same app as on Windows: native Stockfish 19 on all cores, Maia through Lc0 on the GPU (Metal) or CPU, and the same data and settings. Maia needs a Mac with Apple Silicon (M1 or newer); on Intel Macs you play against Stockfish. New versions don't install themselves yet: download the new zip from Releases and replace the app, your data stays.
+
+> [!NOTE]
+> **First launch.** On macOS 15 and newer: open ChessCoach, click “Done” in the “Apple could not verify…” window, then go to System Settings → Privacy & Security, scroll down and click “Open Anyway” next to ChessCoach. On macOS 12–14: right-click ChessCoach in Applications, choose “Open”, then “Open” again.
+> Or run this once in Terminal: `xattr -dr com.apple.quarantine /Applications/ChessCoach.app`
+
 ## Privacy
 
-Your games, analyses and progress are kept in the `%USERPROFILE%\ChessCoach` folder on your computer. The app only goes online to fetch games by username from api.chess.com and lichess.org, and it only reads. If you turn on the AI coach in Settings (it's off by default), your question and the position are sent to the address you enter there: the OpenAI API or your own Ollama.
+Your games, analyses and progress are kept on your computer: in the `%USERPROFILE%\ChessCoach` folder on Windows and in `~/Library/Application Support/ChessCoach` on a Mac. The app only goes online to fetch games by username from api.chess.com and lichess.org, and it only reads. If you turn on the AI coach in Settings (it's off by default), your question and the position are sent to the address you enter there: the OpenAI API or your own Ollama.
 
 ## License
 
@@ -127,6 +141,7 @@ All license texts are in [vendor/licenses](vendor/licenses) and in the app: Sett
 - How development, checks and releases work: [docs/development.md](docs/development.md) (in Russian).
 - `ChessCoach.exe` builds itself after every merge to `main` and is published in [Releases](https://github.com/makquella/chesscoach/releases/latest). The web version is built from `main` on Cloudflare Pages.
 - `build.ps1` builds the app with the C# compiler that ships with Windows.
+- `mac/` is the macOS app: a Swift window with WKWebView that speaks the same messages to `web/` as `host/Program.cs`. `mac/build.sh` builds `ChessCoach.app` (Stockfish 19 universal, Lc0 from `mac/lc0.sh`, ad-hoc signature), and `mac/selftest.sh` launches it in GitHub Actions and checks Stockfish, Maia and saving through the page bridge.
 - `host/` is the window and the engine launcher, `web/` is the interface, `web/core.js` holds the move evaluation rules.
 - `web/explain.js` is the coach: it finds forks, pins, removed defenders and other causes of mistakes and writes about them.
 - `web/i18n.js` and `web/i18n/en.js` are the English translation. Strings in the code are written in Russian and wrapped in `$t`; `node tools/i18n/keys.mjs` lists the ones still missing a translation.

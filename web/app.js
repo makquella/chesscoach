@@ -7,7 +7,7 @@ import * as Bulk from './bulk.js';
 import { PRESETS, planWork, fillOnly, refineTargets, runLanes } from './analysis.js';
 import { li, liConnect, liRefresh } from './lichess.js';
 import * as Sync from './sync.js';
-import { maia, LEVELS, nearest, adjustRating, skipMaia, BROWSER } from './maia.js';
+import { maia, LEVELS, nearest, adjustRating, skipMaia, BROWSER, MAC } from './maia.js';
 // В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
 const FOE = BROWSER ? 'Stockfish' : 'Maia';
 import { OPENINGS } from './openings.js';
@@ -138,8 +138,8 @@ const sendSave = () => {
 };
 const save = () => { clearTimeout(saveT); saveT = setTimeout(sendSave, 250); };
 const flushSave = () => { if (saveT) { clearTimeout(saveT); sendSave(); } };
-Updater.init({ host, flushSave, isBrowser: BROWSER });
-Titlebar.init({ host, isBrowser: BROWSER });
+Updater.init({ host, flushSave, isBrowser: BROWSER || MAC });
+Titlebar.init({ host, isBrowser: BROWSER || MAC });
 let toastT;
 function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 4200); }
 const engine = new Engine(m => toast($t('Движок не запустился: ') + m));
@@ -774,8 +774,8 @@ function key(k) {
   update();
 }
 addEventListener('keydown', e => {
-  // В программе для Windows F5 и Ctrl+R забирают новые партии: перезагружать окно незачем.
-  if (!BROWSER && (e.key === 'F5' || (e.ctrlKey && /^[rRкК]$/.test(e.key)))) { e.preventDefault(); if (!document.querySelector('dialog[open]')) syncNow(); return; }
+  // В программе F5 и Ctrl+R (на Mac Cmd+R) забирают новые партии: перезагружать окно незачем.
+  if (!BROWSER && (e.key === 'F5' || ((e.ctrlKey || (MAC && e.metaKey)) && /^[rRкК]$/.test(e.key)))) { e.preventDefault(); if (!document.querySelector('dialog[open]')) syncNow(); return; }
   if (e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
   if (view === 'review' && cur && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'f', 'F', 'а', 'А'].includes(e.key)) { e.preventDefault(); if (byMouse) main.focus({ preventScroll: true }); key(e.key); return; }
   if (['train', 'openings', 'endings'].includes(view)) {
@@ -849,7 +849,7 @@ function autoResume() {
 // Забирает только что сыгранные партии и сразу ставит их в разбор первыми, без перезапуска программы.
 let syncing = false;
 const canSync = () => !!(db.ccNick || db.liNick);
-const syncBtn = (t = $t('Обновить')) => canSync() ? $t`<button class="lnk syncb${syncing ? ' spin' : ''}" data-sync ${syncing ? 'disabled' : ''} aria-label="Обновить партии" title="Забрать новые партии с ${db.ccNick ? 'chess.com' : 'Lichess'}${db.ccNick && db.liNick ? $t(' и Lichess') : ''}${BROWSER ? '' : ' (F5)'}">${ico('sync')}<span>${syncing ? $t('Обновляю…') : t}</span></button>` : '';
+const syncBtn = (t = $t('Обновить')) => canSync() ? $t`<button class="lnk syncb${syncing ? ' spin' : ''}" data-sync ${syncing ? 'disabled' : ''} aria-label="Обновить партии" title="Забрать новые партии с ${db.ccNick ? 'chess.com' : 'Lichess'}${db.ccNick && db.liNick ? $t(' и Lichess') : ''}${BROWSER ? '' : MAC ? ' (⌘R)' : ' (F5)'}">${ico('sync')}<span>${syncing ? $t('Обновляю…') : t}</span></button>` : '';
 function bindSync(root = document) { root.querySelectorAll('[data-sync]').forEach(b => b.onclick = syncNow); }
 function syncMark() { document.querySelectorAll('[data-sync]').forEach(b => { b.disabled = syncing; b.classList.toggle('spin', syncing); const t = b.querySelector('span'); if (t) t.textContent = syncing ? $t('Обновляю…') : b.id === 'rf' ? $t('Обновить партии') : $t('Обновить'); }); }
 async function syncNow() {
@@ -1062,7 +1062,7 @@ addEventListener('drop', e => { dz(false); if (e.dataTransfer.files.length) { e.
 function settings() {
   const opt = (k, v, t, extra = '') => `<button data-${k}="${v}" class="${(k === 'vo' ? !!db.voice : db[{ th: 'theme', bd: 'board', pr: 'preset', dv: 'device', au: 'auto', sn: 'sound', vo: 'voice' }[k]]) === v ? 'on' : ''}" ${extra}>${t}</button>`;
   const lang = `<div><h3>${$t('Язык')} · Language</h3><div class="opt"><button data-lang="ru" class="${LANG === 'ru' ? 'on' : ''}" lang="ru">Русский</button><button data-lang="en" class="${LANG === 'en' ? 'on' : ''}" lang="en">English</button></div></div>`;
-  const d = dialog($t`<h2>Настройки</h2><div class="set"><div><h3>Тема</h3><div class="opt">${opt('th', 'white', isEn ? 'Light' : 'Белые')}${opt('th', 'black', isEn ? 'Dark' : 'Чёрные')}${opt('th', 'auto', BROWSER ? $t('Как в системе') : $t('Как в Windows'))}</div></div>
+  const d = dialog($t`<h2>Настройки</h2><div class="set"><div><h3>Тема</h3><div class="opt">${opt('th', 'white', isEn ? 'Light' : 'Белые')}${opt('th', 'black', isEn ? 'Dark' : 'Чёрные')}${opt('th', 'auto', BROWSER || MAC ? $t('Как в системе') : $t('Как в Windows'))}</div></div>
   <div><h3>Доска</h3><div class="opt bd">${Object.entries(BOARDS).map(([k, n]) => opt('bd', k, '', `data-board="${k}" aria-label="${n}" title="${n}"`)).join('')}</div></div>
   <div><h3>Глубина разбора</h3><div class="opt">${Object.entries(PRESETS).filter(([k]) => k !== 'phone' || BROWSER || db.preset === k).map(([k, p]) => opt('pr', k, $t`${p.name}, гл. ${p.depth}`)).join('')}</div></div>
   ${BROWSER ? '' : $t`<div><h3>Maia считает на</h3><div class="opt">${opt('dv', 'gpu', $t('Видеокарте'))}${opt('dv', 'cpu', $t('Процессоре'))}</div></div>
@@ -1073,7 +1073,7 @@ function settings() {
   <div><h3>Ник на Lichess</h3><input type="text" id="linick" value="${esc(db.liNick || '')}" placeholder="Необязательно" autocomplete="off" spellcheck="false"><p class="mut" style="margin-top:6px">${li.error ? esc(li.error) : $t('Партии за два месяца лягут в тот же календарь, что и chess.com.')}</p></div>
   <div><h3>Мои ники через запятую</h3><input type="text" id="nicks" value="${esc(db.nicks.join(', '))}" spellcheck="false"><p class="mut" style="margin-top:6px">По ним программа понимает, где твои ходы.</p></div>
   <div><h3>ИИ-тренер (необязательно)</h3><div class="opt"><button data-aim="off" class="${(db.ai?.mode || 'off') === 'off' ? 'on' : ''}">Выкл</button><button data-aim="ollama" class="${db.ai?.mode === 'ollama' ? 'on' : ''}">Ollama</button><button data-aim="openai" class="${db.ai?.mode === 'openai' ? 'on' : ''}">OpenAI API</button></div>${db.ai?.mode && db.ai.mode !== 'off' ? `<div class="ai-cfg"><input type="text" id="aiurl" placeholder="${esc(AiCoach.DEFAULTS[db.ai.mode]?.url || '')}" value="${esc(db.ai.url || '')}" spellcheck="false"><input type="text" id="aimod" placeholder="${esc(AiCoach.DEFAULTS[db.ai.mode]?.model || '')}" value="${esc(db.ai.model || '')}" spellcheck="false">${db.ai.mode === 'openai' ? $t`<input type="password" id="aikey" placeholder="API-ключ (хранится только локально)" value="${esc(db.ai.key || '')}" autocomplete="off">` : ''}</div>` : ''}<p class="mut" style="margin-top:6px">По умолчанию выключен. Ключ не попадает в резервные копии.</p></div>
-  ${BROWSER ? '' : Updater.section()}
+  ${BROWSER || MAC ? '' : Updater.section()}
   ${Backup.section()}</div>
   <div class="row"><button class="btn pri" id="cl">Готово</button><span class="sp"></span><button class="lnk" id="ab">О программе и лицензии</button></div>`);
   const again = () => { save(); settings(); };
@@ -1114,12 +1114,12 @@ function settings() {
     if ((db.ccNick || '') !== (nick || '')) connect(db.ccNick || '', ccChanged);
     if ((db.liNick || '') !== (lin || '')) liConnect(db.liNick || '', ccChanged);
   };
-  if (!BROWSER) Updater.bind(d);
+  if (!BROWSER && !MAC) Updater.bind(d);
   Backup.bind(d, { db: () => db, merge: inc => restore(Backup.merge(db, inc), $t('Данные объединены с резервной копией')), load: inc => restore(Backup.apply(db, inc), $t('Данные загружены из резервной копии')) });
 }
 $('#gear').onclick = settings;
 function about() {
-  const d = dialog($t`<h2>Chess Coach</h2><p>Chess Coach — свободная программа под GNU GPL v3, исходный код: <a href="https://github.com/makquella/chesscoach" target="_blank" rel="noopener">github.com/makquella/chesscoach</a>.</p><p>Движок <a href="https://stockfishchess.org" target="_blank" rel="noopener">Stockfish</a> 19 и доска chessground, GPL-3.0. Нейросети Maia, CSSLab, и движок Lc0, GPL-3.0. ONNX Runtime и mimalloc, MIT. Фигуры mpchess, Maxime Chupin, GPL-3.0. Правила chess.js, BSD-2. Дебюты lichess-org/chess-openings и задачи из открытой базы Lichess, CC0. Звуки доски: 344 Audio, набор Sonniss GDC 2023. Шрифты Unbounded и Golos Text, OFL. Окно Microsoft WebView2.</p><p class="mut" style="margin:10px 0">Если будешь раздавать программу другим, давай вместе с ней ссылку на исходный код или сам код: этого требует GPL.</p><p class="mut">${BROWSER ? $t('Данные хранятся в этом браузере. Сохраняй резервную копию в настройках.') : $t('Данные хранятся в папке ChessCoach твоего профиля Windows.')}</p><h3>Тексты лицензий</h3><select id="lic">${['stockfish-GPL3', 'lc0-GPL3', 'maia-GPL3', 'onnxruntime-MIT', 'mimalloc-MIT', 'chessground-GPL3', 'chess.js', 'unbounded-OFL', 'golos-text-OFL', 'webview2', 'sonniss-GDC'].map(x => `<option>${x}</option>`).join('')}</select><pre id="lt"></pre><div class="row"><button class="btn pri" id="cl">Закрыть</button></div>`);
+  const d = dialog($t`<h2>Chess Coach</h2><p>Chess Coach — свободная программа под GNU GPL v3, исходный код: <a href="https://github.com/makquella/chesscoach" target="_blank" rel="noopener">github.com/makquella/chesscoach</a>.</p><p>Движок <a href="https://stockfishchess.org" target="_blank" rel="noopener">Stockfish</a> 19 и доска chessground, GPL-3.0. Нейросети Maia, CSSLab, и движок Lc0, GPL-3.0. ONNX Runtime и mimalloc, MIT. Фигуры mpchess, Maxime Chupin, GPL-3.0. Правила chess.js, BSD-2. Дебюты lichess-org/chess-openings и задачи из открытой базы Lichess, CC0. Звуки доски: 344 Audio, набор Sonniss GDC 2023. Шрифты Unbounded и Golos Text, OFL. Окно Microsoft WebView2.</p><p class="mut" style="margin:10px 0">Если будешь раздавать программу другим, давай вместе с ней ссылку на исходный код или сам код: этого требует GPL.</p><p class="mut">${BROWSER ? $t('Данные хранятся в этом браузере. Сохраняй резервную копию в настройках.') : MAC ? $t('Данные хранятся в папке ~/Library/Application Support/ChessCoach.') : $t('Данные хранятся в папке ChessCoach твоего профиля Windows.')}</p><h3>Тексты лицензий</h3><select id="lic">${['stockfish-GPL3', 'lc0-GPL3', 'maia-GPL3', 'onnxruntime-MIT', 'mimalloc-MIT', 'chessground-GPL3', 'chess.js', 'unbounded-OFL', 'golos-text-OFL', 'webview2', 'sonniss-GDC'].map(x => `<option>${x}</option>`).join('')}</select><pre id="lt"></pre><div class="row"><button class="btn pri" id="cl">Закрыть</button></div>`);
   const load = async () => { $('#lt').textContent = await (await fetch('licenses/' + $('#lic').value + '.txt')).text(); };
   // В программе для Windows ссылки открывает сама система: окно WebView2 новых окон не открывает.
   if (!BROWSER) d.querySelectorAll('a[href^="https://"]').forEach(a => a.onclick = e => { e.preventDefault(); host.send('openlink ' + a.href.replace(/\/$/, '')); });
