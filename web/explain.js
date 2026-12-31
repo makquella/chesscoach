@@ -1,6 +1,7 @@
 // Тренер: находит в позиции причину ошибки (вилка, связка, снятая защита…) и объясняет её словами.
 import { Chess } from './lib/chess.js';
-import { $t, isEn, isUk } from './i18n.js';
+import { $t, isEn, isUk, plural } from './i18n.js';
+import { reason as stratReason } from './strategy.js';
 
 export const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 export const FIG = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' };
@@ -206,6 +207,28 @@ function quietReason(mvs, i, phase, bestUci, s) {
   return '';
 }
 
+// Стратегическая причина словами. Привязана к линиям Stockfish: см. strategy.js.
+function strategic(m, line, best, phase, B, s, loss) {
+  let r; try { r = stratReason({ fen: m.before, played: m.lan, line, best, phase, loss }); } catch { return null; }
+  const moves = n => plural(n, $t('безопасный ход'), $t('безопасных хода'), $t('безопасных ходов'));
+  if (!r) return null;
+  const P = { iso: $t`Пешка на ${r.square} становится изолированной: защищать её придётся фигурами, а соперник получит поле перед ней.`,
+    dbl: $t`Пешки сдваиваются на линии ${r.square?.[0]}: они хуже защищают друг друга и поля вокруг.`,
+    back: $t`Пешка на ${r.square} остаётся отсталой: поле перед ней бьёт пешка соперника, и двигать её некуда.` };
+  const text = {
+    outpost: r.piece ? $t`На поле ${r.square} уже стоит ${NOM[r.piece]} соперника, и прогнать его пешкой больше нельзя: это его опорный пункт надолго.`
+      : r.knight ? pick(s, $t`Поле ${r.square} больше никогда не атаковать пешкой: у соперника появляется опорный пункт для коня.`, $t`Ход отдаёт поле ${r.square}: своей пешкой его уже не прогнать, и туда встанет фигура соперника.`)
+      : $t`Ход отдаёт поле ${r.square}: своей пешкой его уже не прогнать, и туда встанет фигура соперника.`,
+    pair: $t('Ты отдаёшь слоновую пару: в открытой игре два слона соперника будут сильнее твоих коня и слона.'),
+    passer: $t`У соперника появляется проходная пешка на ${r.square}: её придётся держать до конца партии.`,
+    weak: P[r.pawn],
+    king: pick(s, $t('Король теряет пешечное укрытие, и фигуры соперника получают к нему подходы.'), $t('Укрытие короля слабеет: соперник быстрее подтянет фигуры к нему.')),
+    passive: $t`Фигуры становятся пассивными: по линии Stockfish у них ${moves(r.a)}, а после ${B} было бы ${r.b}.`,
+    active: $t`Ход оживляет фигуры соперника: у них ${moves(r.a)}, а после ${B} было бы ${r.b}.`,
+  }[r.kind];
+  return text ? { text, kind: r.kind, fenBest: r.fenBest } : null;
+}
+
 export const THEMES = {
   hung:    { name: $t('Подставленные фигуры'), tips: [$t('Перед каждым ходом задавай один вопрос: «Что соперник сможет взять после этого хода?»'), $t('Поставил фигуру — посмотри на неё глазами соперника: кто её бьёт и кто защищает.'), $t('Считай защитников и нападающих на поле, куда идёшь. Защитников должно быть не меньше.')] },
   guard:   { name: $t('Снятая защита'), tips: [$t('Прежде чем увести фигуру, проверь, что она сейчас защищает.'), $t('Если фигура держит сразу две цели, она перегружена: уводить её опаснее всего, сначала разгрузи.')] },
@@ -260,8 +283,9 @@ export function why(o) {
       : bm.captured && VAL[bm.captured] >= 3 ? pick(s, $t`${cap(NOM[bm.captured])} на ${bm.to} висит: ${B} забирает.`, $t`Соперник оставил ${ACC[bm.captured]} на ${bm.to}, и ${B} выигрывало материал.`) : $t`${B} начинало выигрыш материала.`;
     return { theme: 'missed', text: $t`${told} Можно было выиграть ${material(up)}.` };
   }
-  const q = bm ? quietReason(mvs, i, phase, best[0], s) : '', reply = line[0] && sans(m.after, line, 1)[0], plan = reply ? idea(m.after, line[0], phase) : '';
+  const q = bm ? quietReason(mvs, i, phase, best[0], s) : '', st = !q && bm ? strategic(m, line, best, phase, B, s, wa - wb) : null, reply = line[0] && sans(m.after, line, 1)[0], plan = reply ? idea(m.after, line[0], phase) : '';
   const R = reply && fig(reply.san), pct = $t`Шансы на победу: было ${Math.round(wa)}%, стало ${Math.round(wb)}%.`;
   const soft = plan ? pick(s, $t`Теперь у соперника сильный ход ${R}: ${plan}. ${pct}`, $t`Ход позволяет ${R}: соперник ${plan}. ${pct}`) : R ? $t`Сильный ответ соперника: ${R}. ${pct}` : pct;
+  if (st) return { theme: phase === 2 ? 'endgame' : 'plan', text: `${st.text} ${pct} ${better}`, strat: st.kind, fenBest: st.fenBest };
   return { theme: phase === 0 ? 'opening' : phase === 2 ? 'endgame' : 'plan', text: `${q || soft} ${better}` };
 }
