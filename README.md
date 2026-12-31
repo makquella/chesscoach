@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.exe"><img alt="Download ChessCoach.exe for Windows" src="https://img.shields.io/badge/Download-ChessCoach.exe-0d0d0e?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach-mac.zip"><img alt="Download Chess Coach for macOS" src="https://img.shields.io/badge/Download-macOS-0d0d0e?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.dmg"><img alt="Download Chess Coach for macOS" src="https://img.shields.io/badge/Download-macOS-0d0d0e?style=for-the-badge&logo=apple&logoColor=white"></a>
   <a href="https://chesscoach-31r.pages.dev/"><img alt="Open in the browser" src="https://img.shields.io/badge/Open-in%20the%20browser-1fd3bd?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
   <a href="docs/ios-install.md"><img alt="Install on iPhone" src="https://img.shields.io/badge/iPhone-install-ffffff?style=for-the-badge&logo=apple&logoColor=black"></a>
 </p>
@@ -108,11 +108,11 @@ Requires Windows 10 or 11. The app installs new versions on its own. The interfa
 
 ### macOS
 
-1. Download [ChessCoach-mac.zip](https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach-mac.zip), unzip it and drag ChessCoach to Applications.
+1. Download [ChessCoach.dmg](https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.dmg), open it and drag ChessCoach to Applications.
 2. The first launch needs your permission, because the app isn't signed with a paid Apple certificate (see below). After that it opens like any other app.
 3. Enter your chess.com or Lichess username, just like on Windows.
 
-Requires macOS 12 or newer. It's the same app as on Windows: native Stockfish 19 on all cores, Maia through Lc0 on the GPU (Metal) or CPU, and the same data and settings. Maia needs a Mac with Apple Silicon (M1 or newer); on Intel Macs you play against Stockfish. New versions don't install themselves yet: download the new zip from Releases and replace the app, your data stays.
+Requires macOS 12 or newer. It's the same app as on Windows: native Stockfish 19 on all cores, Maia through Lc0 on the GPU (Metal) or CPU, and the same data and settings. Maia needs a Mac with Apple Silicon (M1 or newer); on Intel Macs you play against Stockfish. New versions don't install themselves yet: download the new dmg from Releases and replace the app, your data stays.
 
 > [!NOTE]
 > **First launch.** On macOS 15 and newer: open ChessCoach, click “Done” in the “Apple could not verify…” window, then go to System Settings → Privacy & Security, scroll down and click “Open Anyway” next to ChessCoach. On macOS 12–14: right-click ChessCoach in Applications, choose “Open”, then “Open” again.

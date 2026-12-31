@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.exe"><img alt="Скачать ChessCoach.exe для Windows" src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-ChessCoach.exe-0d0d0e?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach-mac.zip"><img alt="Скачать Chess Coach для macOS" src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-macOS-0d0d0e?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.dmg"><img alt="Скачать Chess Coach для macOS" src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-macOS-0d0d0e?style=for-the-badge&logo=apple&logoColor=white"></a>
   <a href="https://chesscoach-31r.pages.dev/"><img alt="Открыть в браузере" src="https://img.shields.io/badge/%D0%9E%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C-%D0%B2%20%D0%B1%D1%80%D0%B0%D1%83%D0%B7%D0%B5%D1%80%D0%B5-1fd3bd?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
   <a href="docs/ios-install.md"><img alt="Поставить на iPhone" src="https://img.shields.io/badge/iPhone-%D1%83%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BA%D0%B0-ffffff?style=for-the-badge&logo=apple&logoColor=black"></a>
 </p>
@@ -108,11 +108,11 @@
 
 ### macOS
 
-1. Скачай [ChessCoach-mac.zip](https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach-mac.zip), распакуй и перетащи ChessCoach в «Программы».
+1. Скачай [ChessCoach.dmg](https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.dmg), открой его и перетащи ChessCoach в «Программы».
 2. Первый запуск нужно разрешить: программа не подписана платным сертификатом Apple (как это сделать, ниже). Дальше она открывается как обычно.
 3. Впиши ник на chess.com или Lichess, как и в Windows.
 
-Нужен macOS 12 или новее. Это та же программа, что для Windows: родной Stockfish 19 на всех ядрах, Maia через Lc0 на видеокарте (Metal) или процессоре, те же данные и настройки. Maia работает на Mac с Apple Silicon (M1 и новее), на Mac с Intel играет Stockfish. Сама программа пока не обновляется: новую версию скачиваешь из Releases и заменяешь приложение, данные остаются.
+Нужен macOS 12 или новее. Это та же программа, что для Windows: родной Stockfish 19 на всех ядрах, Maia через Lc0 на видеокарте (Metal) или процессоре, те же данные и настройки. Maia работает на Mac с Apple Silicon (M1 и новее), на Mac с Intel играет Stockfish. Сама программа пока не обновляется: новый dmg скачиваешь из Releases и заменяешь приложение, данные остаются.
 
 > [!NOTE]
 > **Первый запуск.** На macOS 15 и новее: открой ChessCoach, в окне «Не удалось проверить…» нажми «Готово», потом «Системные настройки → Конфиденциальность и безопасность», прокрути вниз и нажми «Всё равно открыть» рядом с ChessCoach. На macOS 12–14: правый клик по ChessCoach в «Программах» → «Открыть» → ещё раз «Открыть».

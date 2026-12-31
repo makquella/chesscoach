@@ -58,6 +58,14 @@ describe('mac: app shell', () => {
     assert.match(sh, /--exclude '\/sf\/' --exclude '\/maia\/' --exclude '_headers'/);
     assert.match(sh, /vendor\/licenses/);
     assert.match(sh, /codesign --force --sign -/);
+    assert.match(sh, /mac\/dmg\.sh/);
+  });
+
+  it('packs a dmg with the app and an Applications shortcut to drag it to', () => {
+    const sh = read('mac/dmg.sh');
+    assert.match(sh, /ln -s \/Applications/);
+    assert.match(sh, /item "ChessCoach\.app"/);
+    assert.match(sh, /-format UDZO/);
   });
 });
 
