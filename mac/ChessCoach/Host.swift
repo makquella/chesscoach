@@ -161,7 +161,13 @@ final class Host {
         let p = arg.split(separator: " ").map(String.init)
         guard p.count == 2 else { throw HostError(Lang.t("неверный запрос", "invalid request")) }
         let lc0 = Paths.bin.appendingPathComponent("lc0")
-        guard FileManager.default.isExecutableFile(atPath: lc0.path) else { throw HostError(Lang.t("Maia на Mac работает только на Apple Silicon (M1 и новее)", "On Mac, Maia needs Apple Silicon (M1 or newer)")) }
+        // Lc0 собран только для Apple Silicon: на Mac с Intel сразу говорим понятными словами, а не «Bad CPU type».
+        #if arch(x86_64)
+        let native = false
+        #else
+        let native = true
+        #endif
+        guard native, FileManager.default.isExecutableFile(atPath: lc0.path) else { throw HostError(Lang.t("Maia на Mac работает только на Apple Silicon (M1 и новее)", "On Mac, Maia needs Apple Silicon (M1 or newer)")) }
         try startEngine("maia", exe: lc0, args: ["--backend=" + (p[0] == "gpu" ? "metal" : "blas"), "--verbose-move-stats", "--policy-softmax-temp=1.0", "--weights=" + (try net(p[1])).path],
                         prefix: "maiauci ", exit: "maiaexit", filterUci: false, buffer: false)
     }
