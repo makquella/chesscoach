@@ -44,6 +44,8 @@ A regular game review tells you where you went wrong. Chess Coach explains **why
 | Where the analysis runs | **On your computer**, Stockfish 19 works offline too | On chess.com servers |
 | Where your games are kept | In a folder on your disk, no account | In your chess.com account |
 
+**And Lichess?** Lichess already gives free Stockfish analysis of any game and lets you replay the mistakes from that game. Chess Coach works across all your recent games at once (for Lichess, the last two months): it gathers mistakes from chess.com and Lichess in one place, brings them back as puzzles a day later and builds the daily plan from the themes where you lose the most points.
+
 ## What's inside
 
 <table>
@@ -97,6 +99,10 @@ The same coach works [in the browser](https://chesscoach-31r.pages.dev/) and [as
 
 ## Installation
 
+Want to look first? [Open the browser version](https://chesscoach-31r.pages.dev/): nothing to install, Stockfish runs right in the tab.
+
+### Windows
+
 1. Download [ChessCoach.exe](https://github.com/makquella/chesscoach/releases/latest/download/ChessCoach.exe). It's a single file, no installation needed.
 2. Run it and enter your chess.com or Lichess username. No password needed: games there are public.
 3. Wait for your latest games to be analyzed, and open “Today”.
@@ -117,6 +123,10 @@ Requires macOS 12 or newer. It's the same app as on Windows: native Stockfish 19
 > [!NOTE]
 > **First launch.** On macOS 15 and newer: open ChessCoach, click “Done” in the “Apple could not verify…” window, then go to System Settings → Privacy & Security, scroll down and click “Open Anyway” next to ChessCoach. On macOS 12–14: right-click ChessCoach in Applications, choose “Open”, then “Open” again.
 > Or run this once in Terminal: `xattr -dr com.apple.quarantine /Applications/ChessCoach.app`
+
+## Feedback
+
+Chess Coach is made by one developer, so every report helps. If something breaks, a move is explained wrong or you miss a feature, [open an issue](https://github.com/makquella/chesscoach/issues/new). A screenshot and your chess.com or Lichess username (if you're fine sharing it) make it much easier to reproduce.
 
 ## Privacy
 
