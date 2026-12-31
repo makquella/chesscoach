@@ -2,7 +2,7 @@
 # Сборка ChessCoach.app для macOS (нужен Xcode или Command Line Tools: swiftc, lipo, codesign, iconutil).
 #   mac/build.sh [папка] [версия]
 # LC0=путь к собранному Lc0 (mac/lc0.sh) добавляет Maia; без него приложение работает, но играет только Stockfish.
-# На выходе папка/ChessCoach.app и папка/ChessCoach-mac.zip. Подпись ad-hoc: без неё Apple Silicon не запустит программу,
+# На выходе папка/ChessCoach.app и папка/ChessCoach.dmg (mac/dmg.sh). Подпись ad-hoc: без неё Apple Silicon не запустит программу,
 # а платной подписи Apple нет, поэтому при первом запуске macOS спросит разрешение (README, раздел про macOS).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,7 +17,7 @@ SF_SHA256=${SF_SHA256:-a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd195
 obj=$root/obj/mac
 rm -rf "$obj"; mkdir -p "$obj" "$out"
 app=$out/ChessCoach.app
-rm -rf "$app" "$out/ChessCoach-mac.zip"
+rm -rf "$app" "$out/ChessCoach.dmg"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 echo "== оболочка (arm64 + x86_64)"
@@ -100,5 +100,6 @@ done
 codesign --force --sign - "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 
-ditto -c -k --sequesterRsrc --keepParent "$app" "$out/ChessCoach-mac.zip"
-du -sh "$app" "$out/ChessCoach-mac.zip"
+echo "== образ dmg"
+"$root/mac/dmg.sh" "$app" "$out/ChessCoach.dmg"
+du -sh "$app"

@@ -1,4 +1,4 @@
-# Сборка ChessCoach.exe на Windows и ChessCoach-mac.zip на macOS, релиз на GitHub.
+# Сборка ChessCoach.exe на Windows и ChessCoach.dmg на macOS, релиз на GitHub.
 # Сама запускается после каждого слияния в main, если менялась программа (host, web, vendor, build.ps1):
 # номер версии ставится сам, v1.0.<номер запуска>.
 # Вручную: отправь тег вида v1.2.0 или нажми Run workflow во вкладке Actions и впиши тег.
@@ -54,7 +54,7 @@ jobs:
             LICENSE
           body: |
             **Windows:** скачай ChessCoach.exe, положи куда удобно и запусти. Установка не нужна, данные хранятся в папке ChessCoach твоего профиля Windows. Нужен Windows 10 или 11 (WebView2 уже есть в системе).
-            **macOS:** скачай ChessCoach-mac.zip, распакуй и перетащи Chess Coach в «Программы». Программа не подписана платным сертификатом Apple, поэтому первый запуск через «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть» (подробно в README). Нужен macOS 12 или новее, Maia работает на Mac с Apple Silicon.
+            **macOS:** скачай ChessCoach.dmg, открой его и перетащи ChessCoach в «Программы». Программа не подписана платным сертификатом Apple, поэтому первый запуск через «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть» (подробно в README). Нужен macOS 12 или новее, Maia работает на Mac с Apple Silicon.
             ChessCoach распространяется под GNU GPL v3 (файл LICENSE), исходный код: https://github.com/makquella/chesscoach. Внутри Stockfish (https://stockfishchess.org), тоже под GPL v3.
 
   # Приложение для macOS собирается после exe и докладывается в тот же релиз. Если сборка Mac не удалась, exe всё равно в релизе.
@@ -83,10 +83,14 @@ jobs:
       - name: Сборка приложения
         run: LC0="$PWD/obj/lc0-bin/lc0" mac/build.sh "$PWD/out" "$TAG"
 
-      - name: Проверка запуском
-        run: mac/selftest.sh "$PWD/out/ChessCoach.app" "$PWD/out/selftest"
+      - name: Проверка запуском из dmg
+        run: |
+          mkdir -p /tmp/cc-dmg
+          hdiutil attach -readonly -nobrowse -mountpoint /tmp/cc-dmg out/ChessCoach.dmg
+          mac/selftest.sh /tmp/cc-dmg/ChessCoach.app "$PWD/out/selftest"
+          hdiutil detach /tmp/cc-dmg
 
       - name: В релиз
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" out/ChessCoach-mac.zip --clobber
+        run: gh release upload "$TAG" out/ChessCoach.dmg --clobber

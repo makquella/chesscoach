@@ -1,6 +1,7 @@
 # Сборка ChessCoach.app для macOS и проверка на облачном Mac: окно открывается, интерфейс грузится,
 # Stockfish, Maia и сохранение отвечают через мост страницы (mac/selftest.sh).
-# В пулл-реквестах архив и снимок окна лежат в артефактах запуска. В релиз архив кладёт release.yml.
+# Проверяется приложение прямо из готового ChessCoach.dmg. В пулл-реквестах dmg и снимок окна лежат в артефактах запуска,
+# в релиз dmg кладёт release.yml.
 name: macOS
 
 on:
@@ -41,13 +42,30 @@ jobs:
       - name: Сборка приложения
         run: LC0="$PWD/obj/lc0-bin/lc0" mac/build.sh "$PWD/out" "pr-${{ github.run_number }}"
 
-      - name: Проверка запуском
-        run: mac/selftest.sh "$PWD/out/ChessCoach.app" "$PWD/out/selftest"
+      - name: Проверка запуском из dmg
+        run: |
+          mkdir -p /tmp/cc-dmg
+          hdiutil attach -readonly -nobrowse -mountpoint /tmp/cc-dmg out/ChessCoach.dmg
+          ls -la /tmp/cc-dmg
+          test -L /tmp/cc-dmg/Applications
+          mac/selftest.sh /tmp/cc-dmg/ChessCoach.app "$PWD/out/selftest"
+          hdiutil detach /tmp/cc-dmg
+
+      # Снимок окна dmg в Finder (если облачный Mac разрешит снимать экран), уменьшенным JPEG в журнал.
+      - name: Снимок окна dmg
+        continue-on-error: true
+        run: |
+          open out/ChessCoach.dmg
+          sleep 8
+          screencapture -x out/selftest/dmg-window.png
+          sips -s format jpeg -s formatOptions 70 -Z 1100 out/selftest/dmg-window.png --out out/selftest/dmg-window.jpg >/dev/null
+          echo "SHOT_BEGIN"; base64 -i out/selftest/dmg-window.jpg | tr -d '\n'; echo; echo "SHOT_END"
+          hdiutil detach "/Volumes/Chess Coach" -force || true
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ChessCoach-mac
           path: |
-            out/ChessCoach-mac.zip
+            out/ChessCoach.dmg
             out/selftest/
