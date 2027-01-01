@@ -1101,8 +1101,8 @@ function bindMore() {
   };
   document.querySelectorAll('[data-accdel]').forEach(b => b.onclick = () => {
     const l = Acc.clean(db.more); l.splice(+b.dataset.accdel, 1); db.more = l; save();
-    if (!hasAcc()) tab = 'all'; // аккаунтов не осталось: календаря нет, показываем свои разборы
     const loading = Acc.moreConnect(db.more, ccChanged); redraw();
+    if (!hasAcc() && view === 'library') renderLibrary(); // аккаунтов не осталось: вместо календаря свои разборы
     loading.then(redraw);
   });
 }
