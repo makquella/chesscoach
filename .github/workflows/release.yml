@@ -68,7 +68,7 @@ jobs:
 
       - name: Кэш Lc0
         id: lc0
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: obj/lc0-bin
           key: lc0-v0.32.0-${{ runner.arch }}-${{ hashFiles('mac/lc0.sh') }}
