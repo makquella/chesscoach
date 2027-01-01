@@ -968,7 +968,9 @@ function drawCC() {
   el.innerHTML = $t`<div class="nick">${title ? `<h1 title="${esc(title)}">${esc(title)}</h1>` : ''}${form ? nickForm(false) : ''}
   ${cc.error ? `<p style="margin-top:10px">${esc(cc.error)}</p>` : ''}${canRefresh ? `<div class="row"><button class="lnk syncb${syncing ? ' spin' : ''}" id="rf" data-sync ${syncing ? 'disabled' : ''}>${ico('sync')}<span>${syncing ? $t('Обновляю…') : $t('Обновить партии')}</span></button>${db.ccNick && !form ? $t('<button class="lnk" id="en">Сменить ник</button>') : ''}</div>` : ''}${!cc.error && title && !cc.month ? `<p class="mut">${cc.loading || li.loading ? $t('Загружаю партии…') : $t('У этого игрока пока нет партий.')}</p>` : ''}</div>
   ${cal}<div class="foot"><button class="btn" id="imp">Вставить PGN</button><button class="btn" id="free">Пустая доска</button></div>`;
-  if (more.length) el.querySelector('.nick h1, .nick form')?.insertAdjacentHTML('afterend', moreLine(more));
+  // Без основных ников заголовком стал первый дополнительный: в строке «Ещё» его не повторяем.
+  const rest = db.ccNick || db.liNick ? more : more.slice(1);
+  if (rest.length) el.querySelector('.nick h1, .nick form')?.insertAdjacentHTML('afterend', moreLine(rest));
   if ($('#ccf')) bindNick();
   bindSync(el);
   if (typed != null && $('#ccn')) { $('#ccn').value = typed; $('#ccn').focus(); }
@@ -1084,8 +1086,9 @@ function bindMore() {
   if (f) f.onsubmit = e => {
     e.preventDefault(); const site = $('#accs').value, nick = $('#accn').value.trim();
     const err = Acc.check(db.more, db, site, nick); if (err) return toast(err);
-    db.more = [...Acc.clean(db.more), { site, nick }]; save(); redraw();
-    Acc.moreConnect(db.more, ccChanged).then(() => { // ник в «Мои ники» добавляем, только если такой игрок нашёлся
+    db.more = [...Acc.clean(db.more), { site, nick }]; save();
+    const loading = Acc.moreConnect(db.more, ccChanged); redraw(); // сразу видно «загружаю…»
+    loading.then(() => { // ник в «Мои ники» добавляем, только если такой игрок нашёлся
       redraw();
       const st = Acc.state[Acc.keyOf({ site, nick })];
       if (!st) return;
@@ -1097,8 +1100,10 @@ function bindMore() {
     });
   };
   document.querySelectorAll('[data-accdel]').forEach(b => b.onclick = () => {
-    const l = Acc.clean(db.more); l.splice(+b.dataset.accdel, 1); db.more = l; save(); redraw();
-    Acc.moreConnect(db.more, ccChanged).then(redraw);
+    const l = Acc.clean(db.more); l.splice(+b.dataset.accdel, 1); db.more = l; save();
+    if (!hasAcc()) tab = 'all'; // аккаунтов не осталось: календаря нет, показываем свои разборы
+    const loading = Acc.moreConnect(db.more, ccChanged); redraw();
+    loading.then(redraw);
   });
 }
 function settings() {

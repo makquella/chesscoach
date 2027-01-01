@@ -2,7 +2,7 @@
 // Всё считается на устройстве и никуда не отправляется. Кнопка «Скопировать сводку» кладёт в буфер
 // обезличенный текст: без ников, соперников, партий, дат и самого рейтинга (только его изменение).
 import { playedAt, all as proofAll } from './proof.js';
-import { $t, LOC, plural } from './i18n.js';
+import { $t, plural } from './i18n.js';
 
 const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
 const r1 = x => Math.round(x * 10) / 10;
@@ -54,7 +54,7 @@ export function summary(games, { tlog } = {}) {
   return s;
 }
 
-const num = x => x.toLocaleString(LOC, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const num = x => x.toFixed(1); // как точность на остальных экранах
 const signed = x => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x);
 export const SPEED = { bullet: $t('пуля'), blitz: $t('блиц'), rapid: $t('рапид'), classical: $t('классика'), daily: $t('по переписке') };
 const SITE = { cc: 'chess.com', li: 'Lichess' };

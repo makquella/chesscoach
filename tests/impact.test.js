@@ -55,7 +55,7 @@ describe('impact: польза в цифрах', () => {
     const gs = Array.from({ length: 12 }, (_, k) => ({ ...game(k, { acc: 70 + k, elo: 1300 + k }), white: 'SecretNick', black: 'Opponent' }));
     const t = I.text(I.summary(gs));
     assert.match(t, /разобрано партий: 12/);
-    assert.match(t, /точность: 72,5 → 78,5 \(первые и последние 6 партий\)/);
+    assert.match(t, /точность: 72.5 → 78.5 \(первые и последние 6 партий\)/);
     assert.match(t, /рейтинг \(блиц, Lichess\): \+11 за 12 партий/);
     assert.doesNotMatch(t, /SecretNick|Opponent|1300|1311|lichess\.org/);
   });
