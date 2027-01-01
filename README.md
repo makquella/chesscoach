@@ -157,7 +157,7 @@ All license texts are in [vendor/licenses](vendor/licenses) and in the app: Sett
 - `host/` is the window and the engine launcher, `web/` is the interface, `web/core.js` holds the move evaluation rules.
 - `web/explain.js` is the coach: it finds forks, pins, removed defenders and other causes of mistakes and writes about them.
 - `web/i18n.js` and `web/i18n/en.js` are the English translation. Strings in the code are written in Russian and wrapped in `$t`; `node tools/i18n/keys.mjs` lists the ones still missing a translation.
-- `web/maia.js` runs the Maia networks (levels 1100–1900) through Lc0. GPU or CPU is chosen in Settings.
+- `web/maia.js` runs the Maia networks (levels 1100–1900) through Lc0 and sets the opponent's strength, 600–1900. GPU or CPU is chosen in Settings.
 - `web/tactics.js` and `web/tactics.txt` are tactics puzzles from the open Lichess database (CC0).
 - `web/time.js` analyzes clock usage from chess.com games.
 - `web/lichess.js` fetches Lichess games from the last two months.

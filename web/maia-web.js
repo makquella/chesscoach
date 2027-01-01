@@ -8,6 +8,9 @@ export const nearestWeb = level => WEB_LEVELS.reduce((best, cur) => Math.abs(cur
 const ORT_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 let ortPromise = null;
 const sessions = new Map();
+// Сеть считает одну позицию за раз: ход соперника и разбор партии могут спросить её одновременно.
+let tail = Promise.resolve();
+const inTurn = f => tail = tail.then(f, f);
 
 async function loadOrt() {
   if (!ortPromise) {
@@ -49,7 +52,7 @@ export async function webPolicy(level, posCmd) {
     const inputName = session.inputNames[0];
     const policyName = session.outputNames.find(n => n.includes('policy')) || session.outputNames[0];
     const tensor = new ort.Tensor('float32', planes, [1, 112, 8, 8]);
-    const res = await session.run({ [inputName]: tensor });
+    const res = await inTurn(() => session.run({ [inputName]: tensor }));
     const out = res[policyName];
     if (!out?.data) return null;
     return decodePolicy(out.data, posCmd);

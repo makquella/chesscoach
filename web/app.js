@@ -8,9 +8,9 @@ import { PRESETS, planWork, fillOnly, refineTargets, runLanes } from './analysis
 import { li, liConnect, liRefresh } from './lichess.js';
 import * as Acc from './accounts.js';
 import * as Sync from './sync.js';
-import { maia, LEVELS, nearest, adjustRating, skipMaia, BROWSER, MAC } from './maia.js';
+import { maia, LEVELS, nearest, nearestFoe, adjustRating, skipMaia, BROWSER, MAC } from './maia.js';
 // В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
-const FOE = BROWSER ? 'Stockfish' : 'Maia';
+const FOE = 'Maia';
 import { OPENINGS } from './openings.js';
 import { computeAllOpStats, pickWeakest } from './opstats.js';
 import * as T from './tactics.js';
@@ -31,6 +31,7 @@ import * as Backup from './backup.js';
 import * as Updater from './updater.js';
 import * as Titlebar from './titlebar.js';
 import * as Proof from './proof.js';
+import * as Srs from './srs.js';
 import * as Progress from './progress.js';
 import * as Today from './today.js';
 import * as Shadow from './shadow.js';
@@ -55,7 +56,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 const FG = { '♔': ['k', $t('король')], '♕': ['q', $t('ферзь')], '♖': ['r', $t('ладья')], '♗': ['b', $t('слон')], '♘': ['n', $t('конь')] };
 const rich = s => esc(s).replace(/([♔♕♖♗♘])(\S*)/g, (_, c, t) => `<span class="nw"><i class="fg ${FG[c][0]}" role="img" aria-label="${FG[c][1]}"></i>${t}</span>`);
 const BOARDS = { graphite: $t('Графит'), wood: $t('Дерево'), green: $t('Зелёная'), blue: $t('Синяя') };
-const DAY = 864e5, INTERVAL = [0, 1, 3, 7, 16, 35];
+const { DAY, INTERVAL } = Srs;
 const LOUD = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
 const chip = c => `<i class="chip ${LOUD.has(c) ? '' : 'qt'}" style="--c:${C.CLS[c].c}" title="${C.CLS[c].name}">${C.CLS[c].g}</i>`;
 const cs = c => `<i class="cs ${c}"></i>`;
@@ -219,14 +220,21 @@ function sideLevel(g, c) {
   const [a, b] = c === 'w' ? [g.we, g.be] : [g.be, g.we];
   const raw = +a || +b;
   if (!raw) return nearest(db.level === 'auto' ? 1500 : +db.level);
-  const isCC = /chess\.com/i.test(g.url || '');
-  return nearest(adjustRating(raw, isCC));
+  return nearest(adjustRating(raw, isCC(g)));
+}
+// Партия с chess.com: по ссылке, а у вставленного PGN по заголовку Event.
+const isCC = g => /chess\.com/i.test(g.url || '') || /^(live|daily) chess$/i.test(g.event || '');
+// Последний свой рейтинг из партий в шкале Lichess: chess.com у того же игрока ниже. 0, если рейтинга нет.
+function heroElo() {
+  const g = [...db.games].filter(g => g.hero && +(g.hero === 'w' ? g.we : g.be)).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+  return g ? adjustRating(+(g.hero === 'w' ? g.we : g.be), isCC(g)) : 0;
 }
 function heroLevel() {
   if (db.level !== 'auto') return +db.level;
-  const g = [...db.games].filter(g => g.hero && +(g.hero === 'w' ? g.we : g.be)).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
-  return g ? nearest(+(g.hero === 'w' ? g.we : g.be)) : 1500;
+  return nearest(heroElo() || 1500);
 }
+// Уровень соперника по умолчанию: свой, он бывает и ниже самой слабой сети.
+const foeLevel = () => nearestFoe(db.level !== 'auto' ? +db.level : heroElo() || 1500);
 const old = g => !!g?.an && g.an.v !== C.VERSION;
 const stale = g => !!g?.an && (old(g) || !g.an.mz || g.an.mz.w !== sideLevel(g, 'w') || g.an.mz.b !== sideLevel(g, 'b'));
 const posAt = (g, i) => `fen ${g.start}` + (i ? ' moves ' + g.moves.slice(0, i).join(' ') : '');
@@ -1192,7 +1200,7 @@ function puzzles() {
   }
   return out;
 }
-const duePuzzles = () => { const t = Date.now(); return puzzles().filter(p => (db.srs[p.key]?.due ?? 0) <= t).sort((a, b) => (db.srs[a.key]?.due ?? 1) - (db.srs[b.key]?.due ?? 1) || worth(b.n) - worth(a.n) || b.n.loss - a.n.loss); };
+const duePuzzles = () => Srs.queue(puzzles(), db.srs, { done: Today.did('m'), fresh: (a, b) => worth(b.n) - worth(a.n) || b.n.loss - a.n.loss });
 // Полезнее всего ошибки, типичные для уровня, у которых лучший ход людям по силам.
 const worth = n => (typical(n) ? 2 : 0) + (n.hb >= 5 ? 1 : 0);
 let tr = null;
@@ -1261,19 +1269,18 @@ async function tryMove(from, to) {
   refute(t, u, ev, loss < 10 ? 'inaccuracy' : 'mistake', $t('Не то'));
 }
 function endTrain(ok, mv) {
-  const { p, m } = tr, s = db.srs[p.key] || { box: 0 }, clean = ok && !tr.tried; tr.done = true;
-  const box = clean ? Math.min(5, s.box + 1) : 0;
-  db.srs[p.key] = { box, due: Date.now() + (clean ? INTERVAL[box] * DAY : 6e5) }; Today.mark('m'); Proof.log(db, [p.g.an.notes[p.i]?.theme]); jobLabel();
+  const { p, m } = tr, clean = ok && !tr.tried, { box } = db.srs[p.key] = Srs.review(db.srs[p.key], clean); tr.done = true;
+  Today.mark('m'); Proof.log(db, [p.g.an.notes[p.i]?.theme]); jobLabel();
   const u = best(), sol = C.pvSans(m.before, p.g.an.ev[p.i].lines[0].pv, 6), sans = C.numbered(m.before, sol);
   if (mv) setBoard(cg, mv.after, { last: mv.lan, orient: col(tr.me), movable: false, shapes: [badgeShape(mv.to, mv.lan === u ? 'best' : 'excellent')] });
   else setBoard(cg, m.before, { orient: col(tr.me), movable: false, shapes: [arrow(u)] });
-  slab({ say: true, cls: ok ? 'win' : undefined, big: rich(C.fig(mv ? mv.san : sol[0])), label: ok ? $t('Верно!') : $t('Было сильнее'), text: $t`${p.n.text.includes(sans.slice(0, 14)) ? '' : `<p>${rich(sans)}</p>`}<p>О ходе ${rich(C.fig(m.san))} из партии: ${rich(p.n.text[0].toLowerCase() + p.n.text.slice(1))}</p><p class="tipx">${clean ? $t('Повторим через ') + plural(INTERVAL[box], $t('день'), $t('дня'), $t('дней')) + '.' : $t('Повторим через 10 минут.')}</p>` });
+  slab({ say: true, cls: ok ? 'win' : undefined, big: rich(C.fig(mv ? mv.san : sol[0])), label: ok ? $t('Верно!') : $t('Было сильнее'), text: $t`${p.n.text.includes(sans.slice(0, 14)) ? '' : `<p>${rich(sans)}</p>`}<p>О ходе ${rich(C.fig(m.san))} из партии: ${rich(p.n.text[0].toLowerCase() + p.n.text.slice(1))}</p><p class="tipx">${clean ? $t('Повторим через ') + plural(INTERVAL[box], $t('день'), $t('дня'), $t('дней')) + '.' : $t('Вернётся завтра.')}</p>` });
   $('#acts').innerHTML = $t`<button id="og">Открыть партию</button><button class="pri" id="nx">${Today.planned('m') ? $t('К плану') : $t('Дальше')}</button>`;
   $('#nx').onclick = () => Today.planned('m') ? go('today') : renderMist(); $('#nx').focus({ focusVisible: false }); $('#og').onclick = () => openGame(p.g, p.i + 1);
 }
 
 // ---------- задачи на тактику ----------
-const tac = () => db.tac ||= T.fresh(heroLevel());
+const tac = () => db.tac ||= T.fresh(T.startRating(heroElo() || (db.level !== 'auto' ? +db.level : 1500)));
 const dueTacs = () => Object.keys(db.srs).filter(k => k.startsWith('t:') && db.srs[k].due <= Date.now()).sort((a, b) => db.srs[a].due - db.srs[b].due).map(k => T.byId(k.slice(2))).filter(Boolean);
 // Сколько раз какая тема всплывала в ошибках из своих партий.
 function ownThemes() {
@@ -1568,7 +1575,7 @@ function moreSheet() {
 Progress.init({ main, db: () => db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY, toast });
 Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => { Today.mark(k); if (k === 'e') Proof.log(db, ['endgame']); }, jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
 Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, shadow: Shadow, save, running: () => running, autoIds, syncBtn, bindSync, canSync, FOE });
-Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, badReplies: () => new Set(R.holes().map(h => h.last).filter(Boolean)), FOE });
+Play.init({ main, db: () => db, courses: COURSES, lineMv, foeLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, badReplies: () => new Set(R.holes().map(h => h.last).filter(Boolean)), FOE });
 Shadow.init({ db: () => db, view: () => view, save, relang, mark: k => Today.mark(k), planned: k => Today.planned(k), log: th => Proof.log(db, th), go, openGame, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, ico, cs, esc, rich, engine, sound, toast });
 Rush.init({ db: () => db, view: () => view, rating: () => tac().r, save, mark: k => Today.mark(k), go, openBoard, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, sound, ico, cs });
 Calc.init({ main, db: () => db, view: () => view, rating: () => tac().r, go, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, sleep, ico, cs, esc, rich, engine });

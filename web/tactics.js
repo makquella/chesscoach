@@ -33,9 +33,37 @@ export async function load() {
 }
 export const byId = id => list?.find(p => p.id === id);
 export const all = () => list || [];
-export const fresh = r => ({ r, n: 0, ok: 0, th: {}, seen: [], h: [] });
+// С какого рейтинга начинать задачи. Рейтинг задач Lichess выше игрового, и тем сильнее, чем слабее игрок:
+// медианный разрыв с рапидом по 11 376 игрокам (scanchess.com/blog/chess-puzzle-rating-vs-elo, 20.12.2026).
+// Раньше рейтинг задач начинался с игрового, и первые десятки задач были слишком лёгкими.
+const GAP = [[700, 342], [900, 316], [1100, 289], [1300, 237], [1500, 190], [1700, 139], [1900, 109], [2100, 90], [2300, 81]];
+// elo — игровой рейтинг в шкале Lichess (для chess.com сначала adjustRating из maia.js).
+export function startRating(elo) {
+  const r = +elo || 1500, i = GAP.findIndex(([x]) => r <= x);
+  const gap = i === 0 ? GAP[0][1] : i < 0 ? GAP.at(-1)[1] : GAP[i - 1][1] + (GAP[i][1] - GAP[i - 1][1]) * (r - GAP[i - 1][0]) / (GAP[i][0] - GAP[i - 1][0]);
+  return Math.min(2400, Math.max(500, Math.round(r + gap)));
+}
+// rd — насколько рейтинг ещё неточен (в пунктах, как в Глико). Новичок начинает с большой неточности.
+const RD0 = 220, RD_MIN = 55, RD_DAY = 14, Q = Math.LN10 / 400;
+export const fresh = r => ({ r, rd: RD0, n: 0, ok: 0, th: {}, seen: [], h: [] });
+const rdOf = (st, now) => {
+  const rd = st.rd ?? (st.n < 15 ? 180 : st.n < 50 ? 100 : 70), days = st.at ? Math.max(0, (now - st.at) / 864e5) : 0;
+  return Math.min(RD0, Math.sqrt(rd * rd + RD_DAY * RD_DAY * days));
+};
+const chance = (r, p) => 1 / (1 + 10 ** ((p - r) / 400));
 
-// Вес темы: базовый, плюс частота таких ошибок в партиях, плюс промахи в самих задачах.
+// Сила в теме относительно своего общего рейтинга, в пунктах: минус — тема слабее остальных.
+// Считается по тому, сколько задач решено против ожидаемого для их сложности, и осторожно, пока задач мало
+// (разброс между темами у одного игрока принят за 120 пунктов). th[k] = [решал, верно, ожидалось, разброс].
+const TH_SD = 120;
+export function themeSkill(st, k) {
+  const t = st.th?.[k]; if (!t?.[0]) return 0;
+  const [n, ok, e = .65 * n, v = .2275 * n] = t;
+  return Q * (ok - e) / (1 / TH_SD ** 2 + Q * Q * v);
+}
+
+// Вес темы: базовый, плюс частота таких ошибок в партиях, плюс слабость темы в самих задачах.
+const TH_HALF = 50; // на столько пунктов слабее — тема выпадает вдвое чаще
 export function weights(st, own) {
   const w = {}, sum = Object.values(own).reduce((s, n) => s + n, 0) || 1;
   for (const k in KINDS) w[k] = 1;
@@ -43,7 +71,7 @@ export function weights(st, own) {
   if (st.r > 1700) w[2] = .5;
   if (st.r < 1200) { w[3] = .3; w.q = .3; w.z = .5; }
   for (const [t, ks] of Object.entries(FROM)) for (const k of ks) w[k] += 8 * (own[t] || 0) / sum / ks.length;
-  for (const [k, [n, ok]] of Object.entries(st.th)) if (n >= 4) w[k] *= 1 + 1.5 * (1 - ok / n);
+  for (const k in st.th) if (k in w) w[k] *= Math.min(3, Math.max(.4, 2 ** (-themeSkill(st, k) / TH_HALF)));
   return w;
 }
 export const ownCount = (own, k) => Object.entries(FROM).reduce((s, [t, ks]) => s + (ks.includes(k) ? own[t] || 0 : 0), 0);
@@ -51,21 +79,30 @@ export const ownCount = (own, k) => Object.entries(FROM).reduce((s, [t, ks]) => 
 const rnd = a => a[Math.floor(Math.random() * a.length)];
 // Задача чуть легче рейтинга: верных решений должно выходить около двух третей.
 export function pick(st, own, only) {
-  const w = weights(st, own), aim = st.r - 110 + Math.random() * 180 - 90;
+  const w = weights(st, own);
   let k = only;
   if (!k) { let r = Math.random() * Object.values(w).reduce((s, x) => s + x, 0); k = Object.keys(w).find(x => (r -= w[x]) <= 0) || 'f'; }
+  const aim = st.r + themeSkill(st, k) - 110 + Math.random() * 180 - 90;
   const all = list.filter(p => p.k.includes(k)), seen = new Set(st.seen);
   for (let d = 60; d < 3000; d *= 1.7) { const c = all.filter(p => !seen.has(p.id) && Math.abs(p.r - aim) < d); if (c.length >= 4 || (c.length && d > 400)) return rnd(c); }
   // Тема решена целиком: начинаем её заново.
   const ids = new Set(all.map(p => p.id)); st.seen = st.seen.filter(id => !ids.has(id));
   return rnd(all.filter(p => Math.abs(p.r - aim) < 300)) || rnd(all);
 }
-// Рейтинг считается как в шахматах: первые задачи двигают его сильно, дальше меньше.
-export function rate(st, p, ok) {
-  const e = 1 / (1 + 10 ** ((p.r - st.r) / 400)), k = st.n < 15 ? 70 : st.n < 50 ? 32 : 16;
-  const was = st.r, d = Math.round(k * (ok - e)) || (ok ? 1 : -1);
-  st.r = Math.min(2800, Math.max(400, st.r + d)); st.n++; st.ok += +ok; st.seen.push(p.id);
+// Рейтинг считается по Глико: пока оценка неточна, каждая задача двигает его сильно, потом всё меньше.
+// После перерыва неточность снова растёт. Возвращает изменение рейтинга.
+export function rate(st, p, ok, now = Date.now()) {
+  const rd = rdOf(st, now), e = chance(st.r, p.r), v = e * (1 - e);
+  // Слабые темы попадаются чаще: чтобы они не занижали общий рейтинг, ожидание здесь с поправкой на тему.
+  const ks = [...p.k], er = chance(st.r + ks.reduce((s, k) => s + themeSkill(st, k), 0) / Math.max(1, ks.length), p.r), i2 = 1 / (rd * rd) + Q * Q * er * (1 - er);
+  const was = st.r, d = Math.round(Q * (ok - er) / i2) || (ok ? 1 : -1);
+  st.r = Math.min(2800, Math.max(400, st.r + d)); st.rd = +Math.max(RD_MIN, 1 / Math.sqrt(i2)).toFixed(1); st.at = now;
+  st.n++; st.ok += +ok; st.seen.push(p.id);
   st.h.push(st.r); if (st.h.length > 60) st.h.shift();
-  for (const c of p.k) { const t = st.th[c] ||= [0, 0]; t[0]++; t[1] += +ok; }
+  for (const c of ks) {
+    const t = st.th[c] ||= [0, 0, 0, 0];
+    if (t.length < 4) { t[2] = .65 * t[0]; t[3] = .2275 * t[0]; } // запись из старой версии
+    t[0]++; t[1] += +ok; t[2] = +(t[2] + e).toFixed(3); t[3] = +(t[3] + v).toFixed(3);
+  }
   return st.r - was;
 }
