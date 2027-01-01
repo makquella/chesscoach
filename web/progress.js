@@ -5,6 +5,7 @@ import * as Fusion from './fusion.js';
 import * as Insights from './insights.js';
 import * as Risk from './risk.js';
 import * as Proof from './proof.js';
+import * as Impact from './impact.js';
 import { $t, LOC } from './i18n.js';
 
 let D = null;
@@ -84,6 +85,9 @@ export function renderProgress() {
   ${gems.length ? $t`<section><h2>Твои редкие находки</h2><p class="mut" style="margin-top:6px">Сильные ходы, которые мало кто нашёл бы на твоём уровне.</p><div class="gems">${gems.sort((a, b) => a.n.hp - b.n.hp).slice(0, 3).map((x, k) => $t`<button data-g="${k}"><span class="gm">${rich(C.fig(x.m.san))}</span><span>Нашли бы ${share(x.n.hp)}</span><span class="mut">${esc(x.g.white)} – ${esc(x.g.black)}</span></button>`).join('')}</div></section>` : ''}
   ${radarHtml}${proofHtml}${riskSection(gs, esc)}${tiltHtml}${Tm.section(gs)}${tvcHtml ? `<section style="padding-top:0;border-top:0">${tvcHtml}</section>` : ''}<section><div class="hd"><h2>Где теряешь больше</h2><span class="sp"></span>${worst === 0 ? $t('<button class="btn" id="tosch" data-to="openings">Подтянуть дебюты</button>') : worst === 2 ? $t('<button class="btn" id="tosch" data-to="endings">Подтянуть эндшпили</button>') : ''}</div><p class="mut" style="margin-top:6px">Сколько процентов шансов на победу в среднем уходит за один ход.</p><div class="ph">${phn.map((n, i) => `<div class="${i === worst ? 'worst' : ''}"><div class="col"><i style="height:${ph[i].length ? Math.max(3, 100 * pl[i] / pm) : 0}%"></i></div><b>${ph[i].length ? pl[i].toFixed(1) : '–'}</b>${n}</div>`).join('')}</div></section>
   <section style="border:0"><h2>Дебюты</h2><table><thead><tr><th>Дебют</th><th>Цвет</th><th class="r">Партий</th><th class="r">Очки</th><th class="r">Точность</th></tr></thead><tbody>${Object.values(ops).sort((a, b) => b.n - a.n).slice(0, 15).map(r => `<tr><td><b>${esc(r.o)}</b></td><td>${cs(r.h)} ${r.h === 'w' ? $t('белые') : $t('чёрные')}</td><td class="r num">${r.n}</td><td class="r num">${r.f ? Math.round(100 * r.s / r.f) + '%' : '–'}</td><td class="r num">${avg(r.a).toFixed(1)}</td></tr>`).join('')}</tbody></table></section></div>`;
+  const imp = Impact.summary(db().games, { tlog: db().tlog });
+  $('.top').insertAdjacentHTML('afterend', Impact.section(imp));
+  $('#impcp').onclick = () => navigator.clipboard.writeText(Impact.text(imp)).then(() => D.toast($t('Сводка скопирована')), () => D.toast($t('Не удалось скопировать сводку')));
   hover($('#ch'), acc.length - 1, i => `${gs[i].white} – ${gs[i].black}: ${acc[i]}`, i => openGame(gs[i]));
   if ($('#tt')) $('#tt').onclick = () => { go('train'); renderMist(); };
   if ($('#tosch')) $('#tosch').onclick = e => go(e.currentTarget.dataset.to);

@@ -71,15 +71,15 @@ A regular game review tells you where you went wrong. Chess Coach explains **why
   </tr>
   <tr>
     <td><b>Endgames.</b> 26 practice endgames checked against Syzygy tablebases, plus positions from your games where you didn't convert the advantage.</td>
-    <td><b>Progress.</b> Accuracy by game, what to work on first, a weekly goal and a breakdown of your clock usage.</td>
+    <td><b>Progress.</b> Accuracy by game, what to work on first, a weekly goal, a breakdown of your clock usage and “Impact in numbers”: how your accuracy, blunders and rating have changed since your first analyzed games.</td>
   </tr>
   <tr>
     <td><img src="docs/media/en/play.png" alt="Playing against Maia"></td>
     <td><img src="docs/media/en/library.png" alt="Game list"></td>
   </tr>
   <tr>
-    <td><b>Play against Maia.</b> An opponent rated 1100–1900 that makes mistakes like a real person, with a clock and prep for a specific opponent.</td>
-    <td><b>Games.</b> New games from chess.com and Lichess are fetched and analyzed on their own in the background. “Refresh” picks up the game you just played, and “Analyze all” is there for a new computer.</td>
+    <td><b>Play against Maia.</b> An opponent rated 600–1900 that makes mistakes like a real person, with a clock and prep for a specific opponent.</td>
+    <td><b>Games.</b> New games from chess.com and Lichess are fetched and analyzed on their own in the background, including from several accounts in one calendar. “Refresh” picks up the game you just played, and “Analyze all” is there for a new computer.</td>
   </tr>
 </table>
 
@@ -131,6 +131,8 @@ Chess Coach is made by one developer, so every report helps. If something breaks
 ## Privacy
 
 Your games, analyses and progress are kept on your computer: in the `%USERPROFILE%\ChessCoach` folder on Windows and in `~/Library/Application Support/ChessCoach` on a Mac. The app only goes online to fetch games by username from api.chess.com and lichess.org, and it only reads. If you turn on the AI coach in Settings (it's off by default), your question and the position are sent to the address you enter there: the OpenAI API or your own Ollama.
+
+“Impact in numbers” on the Progress screen is computed only on your device and is never sent anywhere. The “Copy summary” button puts an anonymous text on your clipboard: how many games were analyzed, how accuracy and blunders changed, and how much your rating moved. It contains no usernames, opponents, games, dates or the rating itself, and whether to share it is up to you.
 
 ## License
 
