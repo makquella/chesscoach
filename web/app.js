@@ -6,6 +6,7 @@ import { cc, connect, openMonth, loadMonth, refresh, KIND, tcText, dayKey } from
 import * as Bulk from './bulk.js';
 import { PRESETS, planWork, fillOnly, refineTargets, runLanes } from './analysis.js';
 import { li, liConnect, liRefresh } from './lichess.js';
+import * as Acc from './accounts.js';
 import * as Sync from './sync.js';
 import { maia, LEVELS, nearest, adjustRating, skipMaia, BROWSER, MAC } from './maia.js';
 // В веб-версии Maia нет: вместо неё играет ослабленный Stockfish.
@@ -72,7 +73,7 @@ const NAV_ICO = {
 const navIco = k => `<svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="${NAV_ICO[k]}"/></svg>`;
 const MORE = ['play', 'openings', 'endings', 'progress']; // на телефоне эти разделы живут в «Ещё»
 
-let db = { games: [], nicks: [], ccNick: '', liNick: '', preset: 'normal', srs: {}, theme: 'auto', board: 'graphite', level: 'auto', device: 'gpu', play: null, auto: true, sound: true, xai: true, ai: { ...AiCoach.DEFAULT_AI }, tac: null, days: {}, plan: null, seen: null };
+let db = { games: [], nicks: [], ccNick: '', liNick: '', more: [], preset: 'normal', srs: {}, theme: 'auto', board: 'graphite', level: 'auto', device: 'gpu', play: null, auto: true, sound: true, xai: true, ai: { ...AiCoach.DEFAULT_AI }, tac: null, days: {}, plan: null, seen: null };
 let book = {}, view = 'library', queue = [], running = null;
 let bulk = null, collecting = null; // «Разобрать все»: { ids } поставленных партий и идущий сбор
 let cur = null;      // открытая партия
@@ -801,6 +802,10 @@ $('header').addEventListener('focusin', () => { if (byMouse) main.focus({ preven
 
 // ---------- партии ----------
 const SAMPLE = $t`[Event "Оперная партия"]\n[White "Paul Morphy"]\n[Black "Duke Karl / Count Isouard"]\n[Date "1858.??.??"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`;
+// Есть ли хоть один аккаунт, с которого тянутся партии: основные ники или дополнительные.
+const hasAcc = () => !!(db.ccNick || db.liNick || Acc.clean(db.more).length);
+// Ключ подключённых аккаунтов для отметки «что уже видели». Без дополнительных он прежний.
+const accKey = () => { const m = Acc.loadedKey(); return `${cc.nick || ''}|${li.nick || ''}` + (m ? '|' + m : ''); };
 const nickForm = big => $t`<form id="ccf">${big ? $t('<label for="ccn">Какой у тебя ник на chess.com?</label>') : ''}<div style="display:flex"><input type="text" id="ccn" aria-label="Ник на chess.com" placeholder="${big ? $t('Ник') : $t('Ник на chess.com')}" value="${esc(db.ccNick)}" autocomplete="off" spellcheck="false"><button class="btn pri">${big ? $t('Загрузить партии') : $t('Загрузить')}</button></div></form>`;
 function bindNick() {
   $('#ccf').onsubmit = e => {
@@ -815,11 +820,11 @@ function bindNick() {
   };
 }
 function renderLibrary() {
-  if (!db.ccNick && !db.liNick && !db.games.length) {
+  if (!hasAcc() && !db.games.length) {
     main.innerHTML = $t`<div class="hello"><div>${nickForm(true)}<p class="mut" style="max-width:46ch">Партии подтянутся сами и разложатся по дням. Пароль не нужен: chess.com отдаёт сыгранные партии открыто.</p><div class="row"><button class="lnk" id="imp">Вставить PGN</button><button class="lnk" id="free">Пустая доска</button><button class="lnk" id="sample">Пример: партия Морфи</button></div></div><aside aria-hidden="true"><i class="n"></i></aside></div>`;
     bindNick(); $('#imp').onclick = importDlg; $('#free').onclick = () => openBoard(); $('#sample').onclick = () => importText(SAMPLE); return;
   }
-  if (!db.ccNick && !db.liNick) tab = 'all';
+  if (!hasAcc()) tab = 'all';
   main.innerHTML = '<div class="lib"><aside id="cc"></aside><section id="list"></section></div>';
   drawCC(); drawList();
 }
@@ -827,8 +832,8 @@ const ccChanged = () => { if (view === 'library' && $('#cc')) { drawCC(); if (ta
 // Свежие партии разбираются сами. Первый раз берём три последние, дальше всё новое, но не больше десяти за раз.
 const autoIds = new Set();
 function autoNew() {
-  if (!db.auto || !(cc.nick || li.nick) || cc.nick !== db.ccNick || li.nick !== db.liNick || cc.month !== cc.months.at(-1) || !cc.cache[cc.month]) return;
-  const all = Object.values(cc.cache[cc.month]).flat().sort((a, b) => b.t - a.t), seenKey = `${cc.nick || ''}|${li.nick || ''}`;
+  if (!db.auto || !(cc.nick || li.nick || Acc.loadedKey()) || cc.nick !== db.ccNick || li.nick !== db.liNick || Acc.loadedKey() !== Acc.listKey(db.more) || cc.month !== cc.months.at(-1) || !cc.cache[cc.month]) return;
+  const all = Object.values(cc.cache[cc.month]).flat().sort((a, b) => b.t - a.t), seenKey = accKey();
   const first = db.seen?.key ? db.seen.key !== seenKey : !(db.seen?.nick === cc.nick && !li.nick), ids = [];
   if (!all.length || (!first && +all[0].t <= db.seen.t)) return;
   for (const x of (first ? all.slice(0, 3) : all.filter(x => +x.t > db.seen.t).slice(0, 10))) {
@@ -849,7 +854,7 @@ function autoResume() {
 // ---------- кнопка «Обновить» ----------
 // Забирает только что сыгранные партии и сразу ставит их в разбор первыми, без перезапуска программы.
 let syncing = false;
-const canSync = () => !!(db.ccNick || db.liNick);
+const canSync = hasAcc;
 const syncBtn = (t = $t('Обновить')) => canSync() ? $t`<button class="lnk syncb${syncing ? ' spin' : ''}" data-sync ${syncing ? 'disabled' : ''} aria-label="Обновить партии" title="Забрать новые партии с ${db.ccNick ? 'chess.com' : 'Lichess'}${db.ccNick && db.liNick ? $t(' и Lichess') : ''}${BROWSER ? '' : MAC ? ' (⌘R)' : ' (F5)'}">${ico('sync')}<span>${syncing ? $t('Обновляю…') : t}</span></button>` : '';
 function bindSync(root = document) { root.querySelectorAll('[data-sync]').forEach(b => b.onclick = syncNow); }
 function syncMark() { document.querySelectorAll('[data-sync]').forEach(b => { b.disabled = syncing; b.classList.toggle('spin', syncing); const t = b.querySelector('span'); if (t) t.textContent = syncing ? $t('Обновляю…') : b.id === 'rf' ? $t('Обновить партии') : $t('Обновить'); }); }
@@ -857,14 +862,14 @@ async function syncNow() {
   if (syncing || !canSync()) return;
   syncing = true; syncMark();
   const redraw = () => { if (view === 'library' && $('#cc')) { drawCC(); if (tab === 'day') drawList(); } };
-  const key = `${cc.nick || ''}|${li.nick || ''}`, seenT = () => db.seen?.key === key ? +db.seen.t || 0 : 0;
+  const key = accKey(), seenT = () => db.seen?.key === key ? +db.seen.t || 0 : 0;
   let msg;
   try {
     // Отметка «что уже видели»: самая новая партия в календаре или та, до которой дошёл автоматический разбор.
     const last0 = cc.months.at(-1);
     if (last0 && !cc.cache[last0]) await loadMonth(last0).catch(() => false);
     const since = Math.max(Sync.newestT(cc.cache), seenT());
-    await Promise.all([refresh(redraw, { loud: true }), liRefresh(redraw, { loud: true })]);
+    await Promise.all([refresh(redraw, { loud: true }), liRefresh(redraw, { loud: true }), Acc.moreRefresh(redraw, { loud: true })]);
     const m = cc.months.at(-1);
     if (m && !cc.cache[m]) await loadMonth(m);
     const got = m ? Sync.fresh(cc.cache[m], since) : [], ids = []; let done = 0, short = 0;
@@ -896,7 +901,7 @@ function bulkStop() { if (collecting) collecting.stop = true; if (bulk) for (con
 function bulkDlg() {
   const d = dialog($t`<h2>Разобрать все партии</h2><p>Возьму последние партии и разберу те из них, что ещё не разобраны. Уже разобранные пропущу. Разбор идёт в фоне: программой можно пользоваться, а остановить его можно кнопкой «Остановить» в списке партий.</p>
   <div class="opt" style="margin:14px 0">${Bulk.CHOICES.map(([n, t], i) => `<button data-bn="${i}">${t}</button>`).join('')}</div>
-  <p class="mut" id="bst">${db.ccNick || db.liNick ? $t('Партии подтянутся с chess.com и Lichess за все месяцы, до которых дойдёт счёт.') : $t('Возьму сохранённые партии.')}</p><div class="row"><button class="btn" id="bcl">Отмена</button></div>`);
+  <p class="mut" id="bst">${hasAcc() ? $t('Партии подтянутся с chess.com и Lichess за все месяцы, до которых дойдёт счёт.') : $t('Возьму сохранённые партии.')}</p><div class="row"><button class="btn" id="bcl">Отмена</button></div>`);
   $('#bcl').onclick = () => { if (collecting) collecting.stop = true; d.close(); };
   d.querySelectorAll('[data-bn]').forEach(b => b.onclick = () => bulkStart(Bulk.CHOICES[+b.dataset.bn][0], d));
 }
@@ -959,10 +964,11 @@ function drawCC() {
       return $t`<button class="d ${k} ${key === cc.day && tab === 'day' ? 'on' : ''}" data-d="${key}" aria-label="${d}, ${plural(l.length, $t('партия'), $t('партии'), $t('партий'))}" title="Побед ${q[1]}, ничьих ${q.d}, поражений ${q[0]}"><b>${d}</b><small>${l.length}</small><u><i class="rw1" style="flex:${q[1]}"></i><i class="rwd" style="flex:${q.d}"></i><i class="rwl" style="flex:${q[0]}"></i><i style="flex:${Math.max(0, mx - l.length) * (l.length < mx ? .35 : 0)}"></i></u></button>`;
     }).join('')}</div>`;
   }
-  const title = db.ccNick || db.liNick, canRefresh = (db.ccNick && !form) || (!db.ccNick && db.liNick);
+  const more = Acc.clean(db.more), title = db.ccNick || db.liNick || more[0]?.nick, canRefresh = (db.ccNick && !form) || (!db.ccNick && (db.liNick || more.length));
   el.innerHTML = $t`<div class="nick">${title ? `<h1 title="${esc(title)}">${esc(title)}</h1>` : ''}${form ? nickForm(false) : ''}
   ${cc.error ? `<p style="margin-top:10px">${esc(cc.error)}</p>` : ''}${canRefresh ? `<div class="row"><button class="lnk syncb${syncing ? ' spin' : ''}" id="rf" data-sync ${syncing ? 'disabled' : ''}>${ico('sync')}<span>${syncing ? $t('Обновляю…') : $t('Обновить партии')}</span></button>${db.ccNick && !form ? $t('<button class="lnk" id="en">Сменить ник</button>') : ''}</div>` : ''}${!cc.error && title && !cc.month ? `<p class="mut">${cc.loading || li.loading ? $t('Загружаю партии…') : $t('У этого игрока пока нет партий.')}</p>` : ''}</div>
   ${cal}<div class="foot"><button class="btn" id="imp">Вставить PGN</button><button class="btn" id="free">Пустая доска</button></div>`;
+  if (more.length) el.querySelector('.nick h1, .nick form')?.insertAdjacentHTML('afterend', moreLine(more));
   if ($('#ccf')) bindNick();
   bindSync(el);
   if (typed != null && $('#ccn')) { $('#ccn').value = typed; $('#ccn').focus(); }
@@ -971,6 +977,11 @@ function drawCC() {
   on('#pm', () => { tab = 'day'; openMonth(cc.months[mi - 1], ccChanged); }); on('#nm', () => { tab = 'day'; openMonth(cc.months[mi + 1], ccChanged); });
   on('#imp', importDlg); on('#free', () => openBoard());
   el.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { cc.day = b.dataset.d; tab = 'day'; drawCC(); drawList(true); });
+}
+// Строка под ником в календаре: какие ещё аккаунты подмешаны и не сломался ли какой.
+function moreLine(more) {
+  const one = a => { const st = Acc.state[Acc.keyOf(a)]; return `<span title="${esc(st?.error || '')}">${esc(a.nick)} <span class="mut">${Acc.SITES[a.site]}</span>${st?.error ? ' ⚠' : ''}</span>`; };
+  return `<p class="accl mut">${$t('Ещё:')} ${more.map(one).join(', ')}</p>`;
 }
 const scoreBox = (s, raw = '–') => `<span class="sc s${s}" aria-label="${{ 1: $t('Победа'), 0: $t('Поражение'), d: $t('Ничья'), x: $t('Без результата') }[s]}" title="${{ 1: $t('Победа'), 0: $t('Поражение'), d: $t('Ничья'), x: '' }[s]}">${s === 'x' ? raw : s === 'd' ? '½' : s}</span>`;
 // Ход партии глазами игрока: чем выше заливка, тем лучше стоял он.
@@ -1001,10 +1012,10 @@ function drawList(top) {
   const el = $('#list'); if (!el) return;
   const fq = document.activeElement?.id === 'lq' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const pos = top ? 0 : $('.rows')?.scrollTop || 0, idle = g => g && !g.an && !queue.includes(g.id) && running?.id !== g.id;
-  const tabs = db.ccNick || db.liNick ? $t`<div class="lt"><div class="tabs"><button data-t="day" class="${tab === 'day' ? 'on' : ''}">По дням</button><button data-t="all" class="${tab === 'all' ? 'on' : ''}">Мои разборы, ${db.games.length}</button></div>${syncBtn()}</div>` : '';
+  const tabs = hasAcc() ? $t`<div class="lt"><div class="tabs"><button data-t="day" class="${tab === 'day' ? 'on' : ''}">По дням</button><button data-t="all" class="${tab === 'all' ? 'on' : ''}">Мои разборы, ${db.games.length}</button></div>${syncBtn()}</div>` : '';
   const bp = bulkProgress();
   const halt = (bp ? $t`<span class="mut num">Разбор всех: ${bp.done} из ${bp.total}</span>` : '') + (queue.length || running ? $t('<button class="btn" id="halt">Остановить</button>') : '');
-  const aall = !bp && (db.ccNick || db.liNick || db.games.some(g => !g.an)) ? $t('<button class="btn" id="aall">Разобрать все</button>') : '';
+  const aall = !bp && (hasAcc() || db.games.some(g => !g.an)) ? $t('<button class="btn" id="aall">Разобрать все</button>') : '';
   let head = '', rows = '', act = null, list = [];
   if (tab === 'day') {
     list = cc.cache[cc.month]?.[cc.day] || [];
@@ -1013,7 +1024,7 @@ function drawList(top) {
     const q = { 1: 0, d: 0, 0: 0 }; for (const x of list) q[RES[x.res]]++;
     const d = new Date(cc.day.replace(/\./g, '-') + 'T12:00');
     head = `<h1>${d.toLocaleString(LOC, { day: 'numeric', month: 'long' })}</h1><div class="row"><span>${d.toLocaleString(LOC, { weekday: 'long' })}, ${plural(list.length, $t('партия'), $t('партии'), $t('партий'))}: <b>${plural(q[1], $t('победа'), $t('победы'), $t('побед'))}</b>, ${plural(q.d, $t('ничья'), $t('ничьи'), $t('ничьих'))}, ${plural(q[0], $t('поражение'), $t('поражения'), $t('поражений'))}</span><span class="sp"></span>${halt}${aall}${todo.length ? $t`<button class="btn pri" id="ad">Разобрать весь день</button>` : ''}</div>`;
-    rows = list.map((x, i) => { const g = tryParse(x); return `<div class="rwx"><button class="rw" data-x="${i}"><span class="num mut">${x.t.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</span>${scoreBox(RES[x.res])}<span class="op">${cs(x.side)}<b>${esc(x.op)}</b> <span class="mut num">${esc(x.opr)}</span></span><span class="mut">${x.src === 'li' ? 'Lichess, ' : ''}${KIND[x.kind] || ''} ${esc(tcText(x.tc))}</span>${spark(g)}${accCell(g)}</button></div>`; }).join('');
+    rows = list.map((x, i) => { const g = tryParse(x); return `<div class="rwx"><button class="rw" data-x="${i}"><span class="num mut">${x.t.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</span>${scoreBox(RES[x.res])}<span class="op">${cs(x.side)}<b>${esc(x.op)}</b> <span class="mut num">${esc(x.opr)}</span></span><span class="mut">${x.acc ? `${esc(x.acc)} · ${x.src === 'li' ? 'Lichess' : 'chess.com'}, ` : x.src === 'li' ? 'Lichess, ' : ''}${KIND[x.kind] || ''} ${esc(tcText(x.tc))}</span>${spark(g)}${accCell(g)}</button></div>`; }).join('');
     act = () => { enqueue(todo.map(x => ccAdd(x).id)); drawList(); };
   } else {
     const allSorted = [...db.games].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.added - a.added);
@@ -1042,7 +1053,7 @@ function drawList(top) {
   el.querySelectorAll('[data-x]').forEach(r => r.onclick = () => { try { openGame(ccAdd(list[r.dataset.x])); } catch (e) { toast($t('Партия не читается: ') + e.message); } });
   el.querySelectorAll('[data-id]').forEach(r => r.onclick = () => openGame(byId(r.dataset.id)));
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
-    if (b.dataset.sure) { const id = b.dataset.del; autoIds.delete(id); if (running?.id === id) stopRunning(); queue = queue.filter(x => x !== id); db.games = db.games.filter(g => g.id !== id); if (SAFE_ID.test(id)) host.send('delgame ' + id); for (const k in db.srs) if (k.startsWith(id + ':')) delete db.srs[k]; if (cur?.id === id) cur = null; save(); jobLabel(); if (db.games.length || db.ccNick || db.liNick) drawList(); else renderLibrary(); }
+    if (b.dataset.sure) { const id = b.dataset.del; autoIds.delete(id); if (running?.id === id) stopRunning(); queue = queue.filter(x => x !== id); db.games = db.games.filter(g => g.id !== id); if (SAFE_ID.test(id)) host.send('delgame ' + id); for (const k in db.srs) if (k.startsWith(id + ':')) delete db.srs[k]; if (cur?.id === id) cur = null; save(); jobLabel(); if (db.games.length || hasAcc()) drawList(); else renderLibrary(); }
     else { b.dataset.sure = 1; b.textContent = $t('Удалить?'); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '✕'; } }, 3000); }
   });
 }
@@ -1060,6 +1071,36 @@ addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) 
 addEventListener('dragleave', e => { if (!e.relatedTarget) dz(false); });
 addEventListener('drop', e => { dz(false); if (e.dataTransfer.files.length) { e.preventDefault(); readFiles(e.dataTransfer.files); } });
 
+// «Ещё аккаунты» в настройках: вторые ники на chess.com и Lichess.
+function moreBlock() {
+  const more = Acc.clean(db.more);
+  const row = (a, i) => { const st = Acc.state[Acc.keyOf(a)]; return `<div class="acc"><b>${esc(a.nick)}</b><span class="mut">${Acc.SITES[a.site]}</span><span class="mut">${st?.loading ? $t('загружаю…') : st?.error ? esc(st.error) : ''}</span><button class="lnk" data-accdel="${i}">${$t('Убрать')}</button></div>`; };
+  const form = more.length < Acc.MAX ? `<form id="accf" class="accf"><select id="accs" aria-label="${$t('Сайт')}"><option value="cc">chess.com</option><option value="li">Lichess</option></select><input type="text" id="accn" aria-label="${$t('Ник')}" placeholder="${$t('Ник')}" autocomplete="off" spellcheck="false"><button class="btn">${$t('Добавить')}</button></form>` : '';
+  return `<div id="moreacc"><h3>${$t('Ещё аккаунты')}</h3>${more.map(row).join('')}${form}<p class="mut" style="margin-top:6px">${$t('Второй ник на chess.com или Lichess, например старый аккаунт. Его партии за последние два месяца с игрой лягут в тот же календарь.')}</p></div>`;
+}
+function bindMore() {
+  const redraw = () => { const el = $('#moreacc'); if (!el) return; el.outerHTML = moreBlock(); bindMore(); };
+  const f = $('#accf');
+  if (f) f.onsubmit = e => {
+    e.preventDefault(); const site = $('#accs').value, nick = $('#accn').value.trim();
+    const err = Acc.check(db.more, db, site, nick); if (err) return toast(err);
+    db.more = [...Acc.clean(db.more), { site, nick }]; save(); redraw();
+    Acc.moreConnect(db.more, ccChanged).then(() => { // ник в «Мои ники» добавляем, только если такой игрок нашёлся
+      redraw();
+      const st = Acc.state[Acc.keyOf({ site, nick })];
+      if (!st) return;
+      if (st.error) return toast(st.error);
+      if (view === 'library' && !$('#cc')) renderLibrary();
+      if (db.nicks.some(x => x.toLowerCase() === nick.toLowerCase())) return;
+      db.nicks.push(nick); for (const g of db.games) g.hero ??= heroOf(g); save(); jobLabel();
+      if ($('#nicks')) $('#nicks').value = db.nicks.join(', ');
+    });
+  };
+  document.querySelectorAll('[data-accdel]').forEach(b => b.onclick = () => {
+    const l = Acc.clean(db.more); l.splice(+b.dataset.accdel, 1); db.more = l; save(); redraw();
+    Acc.moreConnect(db.more, ccChanged).then(redraw);
+  });
+}
 function settings() {
   const opt = (k, v, t, extra = '') => `<button data-${k}="${v}" class="${(k === 'vo' ? !!db.voice : db[{ th: 'theme', bd: 'board', pr: 'preset', dv: 'device', au: 'auto', sn: 'sound', vo: 'voice' }[k]]) === v ? 'on' : ''}" ${extra}>${t}</button>`;
   const lang = `<div><h3>${$t('Язык')} · Language</h3><div class="opt"><button data-lang="ru" class="${LANG === 'ru' ? 'on' : ''}" lang="ru">Русский</button><button data-lang="en" class="${LANG === 'en' ? 'on' : ''}" lang="en">English</button><button data-lang="uk" class="${LANG === 'uk' ? 'on' : ''}" lang="uk">Українська</button></div></div>`;
@@ -1079,6 +1120,7 @@ function settings() {
   <div class="row"><button class="btn pri" id="cl">Готово</button><span class="sp"></span><button class="lnk" id="ab">О программе и лицензии</button></div>`);
   const again = () => { save(); settings(); };
   d.querySelector('.set').insertAdjacentHTML('afterbegin', lang);
+  $('#linick').parentElement.insertAdjacentHTML('afterend', moreBlock()); bindMore();
   // Новый язык: тексты считаются при загрузке модулей, поэтому окно перезагружается.
   d.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => { if (b.dataset.lang === LANG) return; setLang(b.dataset.lang); host.send('lang ' + b.dataset.lang); flushSave(); setTimeout(() => location.reload(), 150); });
   d.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { db.theme = b.dataset.th; applyTheme(true); again(); });
@@ -1108,12 +1150,13 @@ function settings() {
   if ($('#aikey')) $('#aikey').onchange = e => { db.ai = { ...AiCoach.DEFAULT_AI, ...(db.ai || {}), key: e.target.value.trim() }; save(); };
   $('#cl').onclick = () => d.close(); $('#ab').onclick = about;
   const restore = (next, msg) => {
-    const nick = db.ccNick, lin = db.liNick; db = next; queue = []; bulk = null;
+    const nick = db.ccNick, lin = db.liNick, mk = Acc.listKey(db.more); db = next; queue = []; bulk = null;
     for (const g of db.games) if (g.an) saveGame(g);
     save(); applyTheme(); maia.use(db.device); sound.on = db.sound; Voice.setOn(db.voice);
     d.close(); go(view === 'review' ? 'library' : view); toast(msg);
     if ((db.ccNick || '') !== (nick || '')) connect(db.ccNick || '', ccChanged);
     if ((db.liNick || '') !== (lin || '')) liConnect(db.liNick || '', ccChanged);
+    if (Acc.listKey(db.more) !== mk) Acc.moreConnect(db.more, ccChanged);
   };
   if (!BROWSER && !MAC) Updater.bind(d);
   Backup.bind(d, { db: () => db, merge: inc => restore(Backup.merge(db, inc), $t('Данные объединены с резервной копией')), load: inc => restore(Backup.apply(db, inc), $t('Данные загружены из резервной копии')) });
@@ -1517,7 +1560,7 @@ function moreSheet() {
     if (k === 'gear') settings(); else if (k === 'theme') $('#theme').click(); else go(k);
   });
 }
-Progress.init({ main, db: () => db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY });
+Progress.init({ main, db: () => db, tac, go, score, plural, typical, slip, share, rich, esc, cs, hover, openGame, renderMist, DAY, toast });
 Endings.init({ main, db: () => db, srsState, esc, plural, col, ico, cs, rich, makeBoard, setBoard, arrow, badgeShape, promoIfNeeded, slab, sleep, engine, mark: k => { Today.mark(k); if (k === 'e') Proof.log(db, ['endgame']); }, jobLabel, planned: k => Today.planned(k), go, openGame, INTERVAL, DAY, bumpDemo: () => ++demoId, getDemo: () => demoId });
 Today.init({ main, db: () => db, courses: COURSES, endings: Endings.endings, dueEndings: Endings.dueEndings, egKey: Endings.egKey, egFen: Endings.egFen, goalText: Endings.goalText, lineMv, needed, duePuzzles, dueLines, opState, nextLine, weakest, srsState, tac, example, mini, plural, esc, rich, scoreBox, score, openGame, go, startTac, renderMist, startLine, startEnding: Endings.startEnding, shadow: Shadow, save, running: () => running, autoIds, syncBtn, bindSync, canSync, FOE });
 Play.init({ main, db: () => db, courses: COURSES, lineMv, heroLevel, save, go, view: () => view, openGame, byId, makeBoard, setBoard, promoIfNeeded, slab, arrow, col, cs, esc, rich, sleep, toast, sound, engine, badReplies: () => new Set(R.holes().map(h => h.last).filter(Boolean)), FOE });
@@ -1553,7 +1596,7 @@ async function openData(s, splash) {
   if (!PRESETS[db.preset]) db.preset = 'normal';
   applyTheme(); maia.use(db.device); sound.on = db.sound; Voice.setOn(db.voice);
   await Promise.all([fetch('book.json').then(r => r.json()).then(b => { book = b; }), T.load()].map(p => p.catch(e => console.error(e))));
-  const first = db.ccNick || db.liNick || db.games.some(g => g.an) ? 'today' : 'library';
+  const first = hasAcc() || db.games.some(g => g.an) ? 'today' : 'library';
   if (splash) {
     splash.note($t('Считаю план на сегодня'));
     if (first === 'today') await warmUp().catch(e => console.error(e)); // не вышло — экран посчитает план сам, как раньше
@@ -1562,6 +1605,7 @@ async function openData(s, splash) {
   go(first); window.ready = true; lastPoll = Date.now(); performance.mark('ui-ready');
   if (db.ccNick) connect(db.ccNick, ccChanged);
   if (db.liNick) liConnect(db.liNick, ccChanged);
+  if (Acc.clean(db.more).length) Acc.moreConnect(db.more, ccChanged);
   autoResume(); backfill();
 }
 host.send('lang ' + LANG);

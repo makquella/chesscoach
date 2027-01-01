@@ -29,7 +29,7 @@ export function parse(text) {
   if (obj(d) && obj(d.db) && !Array.isArray(d.games)) d = d.db; // на случай обёртки { db: … }
   if (!obj(d) || !Array.isArray(d.games) || !obj(d.srs)) return { error: $t('В файле нет партий и прогресса ChessCoach.') };
   if (d.games.some(g => !obj(g) || typeof g.id !== 'string' || !Array.isArray(g.moves))) return { error: $t('Партии в файле повреждены.') };
-  for (const [k, t] of [['nicks', Array.isArray], ['days', obj], ['tac', x => x === null || obj(x)], ['rush', x => x === null || obj(x)], ['shadow', x => x === null || obj(x)]]) if (k in d && !t(d[k])) return { error: $t('Файл повреждён: поле ') + k + '.' };
+  for (const [k, t] of [['nicks', Array.isArray], ['more', Array.isArray], ['days', obj], ['tac', x => x === null || obj(x)], ['rush', x => x === null || obj(x)], ['shadow', x => x === null || obj(x)]]) if (k in d && !t(d[k])) return { error: $t('Файл повреждён: поле ') + k + '.' };
   return { db: d };
 }
 // Что в копии, коротко: для подтверждения перед заменой.
@@ -90,6 +90,16 @@ export function merge(cur, inc) {
     if (!seenNicks.has(low)) { seenNicks.add(low); nicks.push(n); }
   }
   out.nicks = nicks;
+
+  // Ещё аккаунты: объединяем без повторов, не больше пяти.
+  if (cur.more || inc.more) {
+    const more = [];
+    for (const a of [...(Array.isArray(cur.more) ? cur.more : []), ...(Array.isArray(inc.more) ? inc.more : [])]) {
+      if (!obj(a) || !['cc', 'li'].includes(a.site) || typeof a.nick !== 'string' || !a.nick) continue;
+      if (more.length < 5 && !more.some(b => b.site === a.site && b.nick.toLowerCase() === a.nick.toLowerCase())) more.push({ site: a.site, nick: a.nick });
+    }
+    out.more = more;
+  }
 
   // Статистика «Думай кандидатами»: берём ту, где пройдено больше позиций.
   if (obj(cur.think) || obj(inc.think)) out.think = (obj(inc.think) && (inc.think.n || 0) > (cur.think?.n || 0)) ? inc.think : cur.think;

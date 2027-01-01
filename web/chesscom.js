@@ -38,6 +38,15 @@ export async function connect(nick, onChange) {
     if (cc.months.length) await openMonth(cc.months.at(-1), onChange); else onChange();
   } catch (e) { if (my === gen) { cc.error = e.message; cc.loading = false; onChange(); } }
 }
+// Одна партия из месяца chess.com → запись календаря. nick: чьими глазами смотрим.
+export function ccItem(g, nick) {
+  if (g?.rules !== 'chess' || !g.pgn || !g.white || !g.black) return null;
+  const side = g.white.username?.toLowerCase() === nick.toLowerCase() ? 'w' : 'b', me = side === 'w' ? g.white : g.black, op = side === 'w' ? g.black : g.white;
+  return {
+    pgn: g.pgn, t: new Date(g.end_time * 1000), side, op: op.username, opr: op.rating, myr: me.rating, tc: g.time_control, kind: g.time_class,
+    res: me.result === 'win' ? 'Победа' : op.result === 'win' ? 'Поражение' : 'Ничья', url: g.url,
+  };
+}
 // Загружает месяц в кэш, не переключая календарь. Возвращает false, если ник сменился или запрос не удался.
 export async function loadMonth(m, { force = false } = {}) {
   const my = gen;
@@ -46,15 +55,7 @@ export async function loadMonth(m, { force = false } = {}) {
   const r = await get(`${cc.nick}/games/${m}`);
   if (my !== gen) return false;
   const days = {};
-  for (const g of r.games) {
-    if (g.rules !== 'chess' || !g.pgn) continue;
-    const side = g.white.username.toLowerCase() === cc.nick.toLowerCase() ? 'w' : 'b', me = side === 'w' ? g.white : g.black, op = side === 'w' ? g.black : g.white;
-    const t = new Date(g.end_time * 1000);
-    (days[dayKey(t)] ||= []).unshift({
-      pgn: g.pgn, t, side, op: op.username, opr: op.rating, myr: me.rating, tc: g.time_control, kind: g.time_class,
-      res: me.result === 'win' ? 'Победа' : op.result === 'win' ? 'Поражение' : 'Ничья', url: g.url,
-    });
-  }
+  for (const g of r.games) { const x = ccItem(g, cc.nick); if (x) (days[dayKey(x.t)] ||= []).unshift(x); }
   raw[m] = days; cc.cache[m] = mix(m);
   return true;
 }

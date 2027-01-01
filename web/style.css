@@ -637,3 +637,12 @@ dialog:has(.more){margin:auto 0 0;width:100vw;max-width:100vw;border-left:0;bord
 .shd-end .duo h3{letter-spacing:.2em;color:var(--shd)}
 @media(max-width:1000px){.shd-side{padding:14px 20px 18px}}
 @media(max-width:700px){.shd-side{padding:14px 16px 18px}.shd-sc b{font-size:40px}.shd-end .duo{grid-template-columns:1fr}.shd-end .duo>div+div{border-left:0;border-top:2px solid var(--ink)}}
+/* Польза в цифрах (Прогресс) */
+.impact dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:18px 28px;margin:18px 0 0}
+.impact dd{margin:0;font:800 30px/1.1 var(--disp);letter-spacing:-.04em}.impact dd .mut{font-weight:400}
+.impact dt{font-weight:700;margin-top:4px}.impact dl p{margin:2px 0 0;font-size:12.5px}
+/* Ещё аккаунты (настройки, календарь) */
+#moreacc .acc{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line)}
+#moreacc .acc span:nth-child(3){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.accf{display:flex;gap:8px;margin-top:8px}.accf select{width:auto;flex:none}.accf input[type=text]{flex:1;min-width:0}
+.accl{margin-top:6px;font-size:13px}
