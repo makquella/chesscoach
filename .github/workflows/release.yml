@@ -42,7 +42,7 @@ jobs:
         run: ./build.ps1 -Out "$env:GITHUB_WORKSPACE\out\ChessCoach.exe" -Version "$env:TAG"
 
       - name: Релиз
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}
           name: ChessCoach ${{ env.TAG }}
