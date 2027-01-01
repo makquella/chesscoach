@@ -13,14 +13,6 @@ export const host = { on: (k, f) => { handlers[k] = f; }, send: s => wv.postMess
 
 const INFO = /\bdepth (\d+) .*?\bmultipv (\d+) score (cp|mate) (-?\d+) (?!lowerbound|upperbound).*?\bpv (.+)$/;
 
-// Команды ограничения силы Stockfish 19 (UCI_Elo поддерживает 1320–3190, ниже — Skill Level 0–20).
-export function engineStrengthCommands(elo) {
-  if (!elo || elo <= 0) return ['setoption name UCI_LimitStrength value false', 'setoption name Skill Level value 20'];
-  if (elo >= 1320) return ['setoption name Skill Level value 20', 'setoption name UCI_LimitStrength value true', `setoption name UCI_Elo value ${Math.min(3190, Math.round(elo))}`];
-  const skill = Math.max(0, Math.round((elo - 900) / 80));
-  return ['setoption name UCI_LimitStrength value false', `setoption name Skill Level value ${skill}`];
-}
-
 // Движок: основной процесс на все потоки для живых запросов (игра, тренажёры, оценка на доске) и, в программе
 // для Windows, пул однопоточных процессов для разбора партий (batch). Разбор делится на непрерывные куски партии
 // (lane): каждый кусок считает один процесс подряд с конца, чтобы найденное в поздних позициях оставалось в хеше.
@@ -43,7 +35,7 @@ export class Engine {
     this.cores = cores;
     if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     const n = pool > 1 ? Math.min(8, Math.floor(pool)) : 0;
-    const mk = (id, main) => ({ id, main, spawned: main, ready: false, cur: null, mpv: 0, elo: 0, gameGen: -1, fails: 0, off: false });
+    const mk = (id, main) => ({ id, main, spawned: main, ready: false, cur: null, mpv: 0, gameGen: -1, fails: 0, off: false });
     this.main = mk(-1, true);
     this.workers = Array.from({ length: n }, (_, id) => mk(id, false));
     // Основной движок запускается сразу; пул — лениво, только при старте разбора (экономит ~2 ГБ RAM в простое).
@@ -66,14 +58,14 @@ export class Engine {
     for (const w of this.workers) {
       if (!w.spawned) continue;
       host.send('stopw ' + w.id);
-      w.spawned = false; w.ready = false; w.mpv = 0; w.elo = 0; w.gameGen = -1; w.fails = 0;
+      w.spawned = false; w.ready = false; w.mpv = 0; w.gameGen = -1; w.fails = 0;
     }
   }
   #send(w, cmd) { host.send(w.main ? 'uci ' + cmd : `uciw ${w.id} ${cmd}`); }
   newGame() { this.gameGen++; }
   #died(w, msg) {
     if (!w || (!w.main && !w.spawned)) return;
-    w.ready = false; w.mpv = 0; w.elo = 0; w.gameGen = -1;
+    w.ready = false; w.mpv = 0; w.gameGen = -1;
     if (w.cur) { const j = w.cur; w.cur = null; if (!j.dead) this.#queue(j).unshift(j); }
     if (++w.fails > 3) {
       if (w.main) { this.onError(msg); return; }
@@ -90,9 +82,9 @@ export class Engine {
   // pos — хвост команды position. Живой анализ (live) идёт вперёд очереди и вытесняет предыдущий живой.
   // batch — позиция разбора партии; lane — номер куска (позиции одного куска идут в один процесс);
   // fresh — начать кусок с чистого хеша.
-  search({ pos, turn, movetime, depth, nodes, multipv = 3, elo = 0, live = false, newGame = false, batch = false, lane = null, fresh = false, onInfo }) {
+  search({ pos, turn, movetime, depth, nodes, multipv = 3, live = false, newGame = false, batch = false, lane = null, fresh = false, onInfo }) {
     if (newGame) this.gameGen++;
-    const job = { pos, turn, movetime, depth, nodes, multipv, elo, live, batch, lane, fresh, onInfo, lines: [] };
+    const job = { pos, turn, movetime, depth, nodes, multipv, live, batch, lane, fresh, onInfo, lines: [] };
     const promise = new Promise(r => { job.done = r; });
     const q = this.#queue(job);
     if (batch && q === this.bq) this.#clearIdle();
@@ -127,11 +119,6 @@ export class Engine {
       const j = w.cur = q.splice(k, 1)[0];
       if (!w.main) { if (j.fresh) this.#send(w, 'ucinewgame'); }
       else if (w.gameGen !== this.gameGen) { w.gameGen = this.gameGen; this.#send(w, 'ucinewgame'); }
-      const wantElo = j.elo || 0;
-      if (wantElo !== w.elo) {
-        w.elo = wantElo;
-        for (const c of engineStrengthCommands(wantElo)) this.#send(w, c);
-      }
       if (j.multipv !== w.mpv) { w.mpv = j.multipv; this.#send(w, 'setoption name MultiPV value ' + j.multipv); }
       this.#send(w, 'position ' + j.pos);
       // Пул: глубина и потолок по узлам (одинаково на любом процессоре). Основной: глубина и потолок по времени.
@@ -165,9 +152,6 @@ export class Engine {
         // При остановке по времени запасная строка может остаться с прошлой глубины и обогнать предыдущую: такую не берём.
         const val = l => (l.mate != null ? (l.mate > 0 ? 1e5 : -1e5) - l.mate : l.cp) * (j.turn === "w" ? 1 : -1), ok = [];
         for (const l of j.lines.filter(Boolean)) if (!ok.length || val(l) <= val(ok.at(-1))) ok.push(l);
-        // Ход, который движок действительно выбрал. При ограничении силы (UCI_Elo, Skill Level) ослаблен
-        // только он, а строки info остаются полной силы.
-        ok.best = /^bestmove (\S+)/.exec(l)?.[1];
         j.done(ok);
       }
       this.#pump();

@@ -293,9 +293,10 @@ nav button:focus-visible{outline:none;background:var(--t2);color:var(--ink)}
 /* игра */
 .vs h1{font-size:clamp(34px,4.6vw,64px);font-weight:900;letter-spacing:-.055em;margin-bottom:16px}.vs>div>div>p{max-width:46ch;font-size:16px}
 .vs h3{font:600 14px/1.4 Golos;letter-spacing:0;margin-bottom:8px}
-.lvls{display:grid;grid-template-columns:repeat(9,1fr);max-width:612px}
+.lvls{display:grid;grid-template-columns:repeat(7,1fr);max-width:476px}.lvls+p{margin-top:8px}
 .lvls button{aspect-ratio:1;display:grid;place-items:center;background:var(--t1);font:700 13px/1 var(--disp);letter-spacing:-.05em}.lvls button:nth-child(even){background:var(--t2)}
 .lvls button:hover{outline:3px solid var(--ink);outline-offset:-3px}.lvls button.on{background:var(--ink);color:var(--bg)}
+.hello.vs>div{padding-block:28px}
 .hello.vs>div>.btn.pri{align-self:flex-start;padding:14px 28px;font-size:16px}
 .vs aside{container:lv/inline-size}
 .vs aside i{inset:0 0 27cqi;-webkit-mask:var(--m) 50% 50%/contain no-repeat;mask:var(--m) 50% 50%/contain no-repeat}

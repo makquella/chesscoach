@@ -252,8 +252,9 @@ const KIND_THEME = { fork: 'fork', doubleCheck: 'disc', disc: 'disc', pin: 'pin'
 const CAUSE_THEME = { enprise: 'hung', loose: 'hung', cheap: 'hung', opened: 'guard', guard: 'guard', ignored: 'ignored' };
 
 // Полное объяснение ошибки. o: mvs, i, phase, line — наказание, best — лучшая линия, down/up — материал, mateFor, mateHad, wa, wb.
+// lostLine/wonLine — те же линии словами до последнего взятия, lostPawn/wonPawn — речь только о пешках.
 export function why(o) {
-  const { mvs, i, phase, line, best, down, up, mateFor, mateHad, wa, wb, drawn } = o;
+  const { mvs, i, phase, line, best, down, up, mateFor, mateHad, wa, wb, drawn, lostLine = '', wonLine = '', lostPawn, wonPawn } = o;
   const m = mvs[i], s = i + m.san.length * 3 + m.to.charCodeAt(0), sans = (fen, pv, n) => { const ch = new Chess(fen), a = []; for (const u of pv.slice(0, n)) { try { a.push(ch.move(uciMove(u))); } catch { break; } } return a; };
   const bm = sans(m.before, best, 1)[0], B = bm ? fig(bm.san) : '', id = bm ? idea(m.before, best[0], phase) : '';
   const better = B ? pick(s, $t`Сильнее ${B}`, $t`Лучше ${B}`, $t`Стоило сыграть ${B}`) + (id ? `: ${id}.` : '.') : '';
@@ -276,13 +277,20 @@ export function why(o) {
       const k = motif(x.before, x.lan);
       if (k && KIND_THEME[k.kind]) return { theme: KIND_THEME[k.kind], text: `${then}${told(k, s)}${price} ${better}` };
     }
-    if (down <= -2) return { theme: 'allowed', text: pick(s, $t`Соперник отвечает ${fig(pun[0]?.san || '')} и в ходе размена выигрывает ${material(-down)}.`, $t`После ${fig(pun[0]?.san || '')} размены складываются плохо: теряется материал.`) + ' ' + better };
+    if (down <= -2) return { theme: 'allowed', text: (lostLine ? pick(s, $t`Соперник в ходе размена выигрывает ${material(-down)}: ${lostLine}.`, $t`Размены складываются плохо, теряется материал: ${lostLine}.`)
+      : pick(s, $t`Соперник отвечает ${fig(pun[0]?.san || '')} и в ходе размена выигрывает ${material(-down)}.`, $t`После ${fig(pun[0]?.san || '')} размены складываются плохо: теряется материал.`)) + ' ' + better };
+    // Пешка: если её берут сразу, хватит обычной фразы про ответ соперника, иначе показываем, где она теряется.
+    if (lostLine && !(pun[0]?.captured === 'p' && gainOf(pun[0]) === -down - gainOf(m))) return { theme: 'allowed', text: `${lostPawn ? $t`Ход теряет пешку: ${lostLine}.` : $t`Ход теряет материал: ${lostLine}.`} ${better}` };
   }
+  const prev = mvs[i - 1], retake = bm?.captured && prev?.captured && prev.to === bm.to && !(m.captured && m.to === prev.to);
+  if (retake && up >= 1 && up > down + .5) return { theme: 'missed', text: $t`Соперник только что взял на ${bm.to}, и нужно было забрать в ответ: ${B}.` };
   if (up >= 2 && up > down + 1 && bm) {
     const k = motif(m.before, best[0]), told = k && KIND_THEME[k.kind] ? missedTold(k, s)
-      : bm.captured && VAL[bm.captured] >= 3 ? pick(s, $t`${cap(NOM[bm.captured])} на ${bm.to} висит: ${B} забирает.`, $t`Соперник оставил ${ACC[bm.captured]} на ${bm.to}, и ${B} выигрывало материал.`) : $t`${B} начинало выигрыш материала.`;
+      : bm.captured && VAL[bm.captured] >= 3 ? pick(s, $t`${cap(NOM[bm.captured])} на ${bm.to} висит: ${B} забирает.`, $t`Соперник оставил ${ACC[bm.captured]} на ${bm.to}, и ${B} выигрывало материал.`)
+      : wonLine ? $t`${B} начинало выигрыш материала: ${wonLine}.` : $t`${B} начинало выигрыш материала.`;
     return { theme: 'missed', text: $t`${told} Можно было выиграть ${material(up)}.` };
   }
+  if (up >= 1 && up > down + .5 && bm && wonLine) return { theme: 'missed', text: wonPawn ? $t`Была возможность выиграть пешку: ${wonLine}.` : $t`Была возможность выиграть материал: ${wonLine}.` };
   const q = bm ? quietReason(mvs, i, phase, best[0], s) : '', st = !q && bm ? strategic(m, line, best, phase, B, s, wa - wb) : null, reply = line[0] && sans(m.after, line, 1)[0], plan = reply ? idea(m.after, line[0], phase) : '';
   const R = reply && fig(reply.san), pct = $t`Шансы на победу: было ${Math.round(wa)}%, стало ${Math.round(wb)}%.`;
   const soft = plan ? pick(s, $t`Теперь у соперника сильный ход ${R}: ${plan}. ${pct}`, $t`Ход позволяет ${R}: соперник ${plan}. ${pct}`) : R ? $t`Сильный ответ соперника: ${R}. ${pct}` : pct;

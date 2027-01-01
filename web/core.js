@@ -206,18 +206,20 @@ export function phases(mvs) {
 
 // ---------- объяснения ----------
 const GEN = isEn ? { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' } : isUk ? { p: 'пішака', n: 'коня', b: 'слона', r: 'тури', q: 'ферзя' } : { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя' };
-// Материальный итог варианта для стороны color; вариант обрывается на спокойной позиции.
+// Материальный итог варианта для стороны color; вариант обрывается на спокойной позиции. n — сколько полуходов до неё
+// меняли материал, big — сколько в итоге пришлось на фигуры (0, если выиграны только пешки).
 export function swing(fen, pv, color) {
-  const ch = new Chess(fen); let sum = 0, quiet = 0, first = null;
+  const ch = new Chess(fen); let sum = 0, pcs = 0, last = 0, first = null, out = { v: 0, n: 0, big: 0 };
   for (let i = 0; i < Math.min(pv.length, 10); i++) {
     let m; try { m = ch.move(uciMove(pv[i])); } catch { break; }
     const v = gainOf(m) * (m.color === color ? 1 : -1);
     sum += v;
+    if (v) { last = i + 1; if (v > 1 || v < -1) pcs += v; }
     if (v && !first) first = m;
-    if (!m.captured && !m.promotion && !m.san.includes('+')) { quiet = sum; if (i >= 5) break; }
-    else if (i === pv.length - 1 && !m.captured) quiet = sum;
+    if (!m.captured && !m.promotion && !m.san.includes('+')) { out = { v: sum, n: last, big: pcs }; if (i >= 5) break; }
+    else if (i === pv.length - 1 && !m.captured) out = { v: sum, n: last, big: pcs };
   }
-  return { v: quiet, first };
+  return { ...out, first };
 }
 
 const BAD = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
@@ -284,8 +286,11 @@ export function judge(mvs, ev, i, book, prevLoss, inBook, phase) {
 
   const pun = b.lines?.[0]?.pv || [], ma = mateFor(a), mb = mateFor(b);
   // К потерям в варианте прибавляем то, что сам ход взял: это части одного размена.
-  const down = swing(m.after, pun, me).v + gainOf(m), up = swing(m.before, top.pv, me).v;
+  const lost = swing(m.after, pun, me), won = swing(m.before, top.pv, me), took = gainOf(m), down = lost.v + took, up = won.v;
+  // Линия движка до последнего взятия: ею тренер подтверждает слова о потерянном или упущенном материале.
+  const upTo = (fen, pv, n) => n && n <= 7 ? numbered(fen, pvSans(fen, pv, n)) : '';
   Object.assign(r, why({ mvs, i, phase, line: pun, best: top.pv, down, up, wa, wb, drawn: b.wp === 50,
+    lostLine: upTo(m.after, pun, lost.n), wonLine: upTo(m.before, top.pv, won.n), lostPawn: !(lost.big + (took > 1 ? took : 0)), wonPawn: !won.big,
     mateFor: mb < 0 && !(ma < 0) ? -mb : 0, mateHad: ma > 0 && ma <= 6 ? ma : 0 }));
   // Стратегическая ошибка в знакомой пешечной структуре: добавляем план из «Планов по структурам».
   if (r.fenBest) { if (phase < 2) { const t = planTip(r.fenBest, me, i, r.strat); if (t) r.text += ' ' + t; } delete r.fenBest; }
@@ -327,7 +332,7 @@ export function accuracy(ev, notes, mvs) {
 }
 
 // Меняется, когда меняются тексты или правила оценки: старые разборы пересчитываются по сохранённым оценкам движка.
-export const VERSION = 5;
+export const VERSION = 6;
 export function refresh(g, book) {
   const old = g.an, an = { ...finish(g, old.ev, book), preset: old.preset, mz: old.mz };
   an.notes.forEach((n, i) => {

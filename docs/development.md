@@ -4,7 +4,7 @@
 
 - `web/` — весь интерфейс: обычные ES-модули без сборщика, текст на русском. Один и тот же код работает и в программе для Windows, и в браузере.
 - `host/Program.cs` — окно Windows на WebView2: отдаёт файлы `web/`, запускает Stockfish и Lc0 (Maia). Только C# 5: его собирает компилятор, встроенный в Windows.
-- `web/webhost.js` — подмена `host/` в браузере: данные в IndexedDB, Stockfish 19 lite в WASM (`web/sf/`), Maia нет.
+- `web/webhost.js` — подмена `host/` в браузере: данные в IndexedDB, Stockfish 19 lite в WASM (`web/sf/`). Maia в браузере считает `web/maia-web.js`.
 - `web/app.js` — каркас и экраны; отдельные экраны и логика вынесены в модули (`play.js`, `today.js`, `progress.js`, `endings-ui.js` и другие). Модуль получает нужные функции через свой `init(deps)`.
 - `web/splash.js` и `web/splash.css` — заставка при запуске, только в программе для Windows: их подключает `web/theme.js`, если страница открыта внутри WebView2. Как она выглядит: [docs/splash.gif](splash.gif). Долгие расчёты при запуске идут кусками через `sliced()` из `web/idle.js`.
 - `web/sw.js` — кэш веб-версии: код берётся из сети, тяжёлые файлы (движок, шрифты, звуки, задачи) из кэша. Поднять `VER` — сбросить кэш у всех.
