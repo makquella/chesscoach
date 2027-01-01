@@ -78,7 +78,7 @@ A regular game review tells you where you went wrong. Chess Coach explains **why
     <td><img src="docs/media/en/library.png" alt="Game list"></td>
   </tr>
   <tr>
-    <td><b>Play against Maia.</b> An opponent rated 1100–1900 that makes mistakes like a real person, with a clock and prep for a specific opponent.</td>
+    <td><b>Play against Maia.</b> An opponent rated 600–1900 that makes mistakes like a real person, with a clock and prep for a specific opponent.</td>
     <td><b>Games.</b> New games from chess.com and Lichess are fetched and analyzed on their own in the background, including from several accounts in one calendar. “Refresh” picks up the game you just played, and “Analyze all” is there for a new computer.</td>
   </tr>
 </table>
