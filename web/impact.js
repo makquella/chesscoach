@@ -41,11 +41,13 @@ export function summary(games, { tlog } = {}) {
     s.acc = { from: r1(avg(a.map(g => g.an.acc[g.hero]))), to: r1(avg(b.map(g => g.an.acc[g.hero]))), n: w };
     s.blunders = { from: r1(avg(a.map(blunders))), to: r1(avg(b.map(blunders))), n: w };
   }
-  // Рейтинг: самый частый сайт и вид партий, первая и последняя партия из разобранных.
+  // Рейтинг сравним только внутри одного аккаунта на одном сайте и в одном контроле.
   const groups = {};
   for (const g of mine) {
     const r = parseInt(g.hero === 'w' ? g.we : g.be, 10), site = siteOf(g), sp = speed(g.tc);
-    if (site && sp && Number.isFinite(r) && r >= 100) (groups[site + '|' + sp] ||= []).push(r);
+    const name = g.hero === 'w' ? g.white : g.black;
+    const nick = typeof name === 'string' ? name.trim().toLowerCase() : '';
+    if (site && sp && nick && Number.isFinite(r) && r >= 100) (groups[site + '|' + sp + '|' + nick] ||= []).push(r);
   }
   const top = Object.entries(groups).filter(([, l]) => l.length >= MIN).sort((x, y) => y[1].length - x[1].length)[0];
   if (top) { const [site, sp] = top[0].split('|'), l = top[1]; s.rating = { site, speed: sp, from: l[0], to: l.at(-1), games: l.length }; }
