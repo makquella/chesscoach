@@ -2,7 +2,7 @@
 import { Chess } from './lib/chess.js';
 import * as C from './core.js';
 import { sliced, drain } from './idle.js';
-import { $t, isEn } from './i18n.js';
+import { $t, isEn, isUk } from './i18n.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
 const TREE = 12;   // сколько полуходов в дереве
@@ -137,7 +137,7 @@ export const due = () => holes().filter(h => state(h) === 'due').sort((a, b) => 
 function blurb(h) {
   const { rich, plural } = H, fig = s => rich(C.fig(s));
   const pre = h.kinds.includes('foe') ? $t('Соперник свернул с теории. ') : h.kinds.includes('score') && h.games >= 3 ? $t('Частая у тебя линия, а очков в ней мало. ') : '';
-  return $t`${pre}В ${isEn ? plural(h.games, 'game', '', 'games') : plural(h.games, 'партии', 'партиях', 'партиях')} ты здесь играл ${fig(h.usual.san)} и терял в среднем ${Math.round(h.avg)}% шансов. Сильнее ${fig(h.bestSan)}.`;
+  return $t`${pre}В ${isEn ? plural(h.games, 'game', '', 'games') : isUk ? plural(h.games, 'партії', 'партіях', 'партіях') : plural(h.games, 'партии', 'партиях', 'партиях')} ты здесь играл ${fig(h.usual.san)} и терял в среднем ${Math.round(h.avg)}% шансов. Сильнее ${fig(h.bestSan)}.`;
 }
 
 // Секция для экрана дебютов.
@@ -237,7 +237,7 @@ export function train(h, queue = []) {
 const reset = t0 => H.setBoard(t0.cg, t0.h.fen, { last: t0.h.last, orient: H.col(t0.h.side) });
 function ask(t0) {
   const h = t0.h;
-  H.slab({ inv: true, big: `<s>${rich0(h.usual.san)}</s>`, label: $t('Найди ход сильнее'), text: $t`<p>Так ты играл ${h.usual.n > 1 ? (isEn ? h.usual.n + ' times' : H.plural(h.usual.n, 'раз', 'раза', 'раз')) : $t('в партии')} и терял в среднем ${Math.round(h.avg)}% шансов на победу.</p>` });
+  H.slab({ inv: true, big: `<s>${rich0(h.usual.san)}</s>`, label: $t('Найди ход сильнее'), text: $t`<p>Так ты играл ${h.usual.n > 1 ? (isEn ? h.usual.n + ' times' : isUk ? H.plural(h.usual.n, 'раз', 'рази', 'разів') : H.plural(h.usual.n, 'раз', 'раза', 'раз')) : $t('в партии')} и терял в среднем ${Math.round(h.avg)}% шансов на победу.</p>` });
   $('#acts').innerHTML = $t('<button id="hint">Подсказка</button><button id="show">Показать ход</button>');
   $('#hint').onclick = () => { t0.tried = true; t0.cg.setAutoShapes([{ orig: h.best.slice(0, 2), brush: 'best' }]); };
   $('#show').onclick = () => { t0.tried = true; end(t0, false); };

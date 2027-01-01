@@ -19,3 +19,13 @@ jobs:
         run: npm run lint
       - name: Тесты
         run: npm test
+
+  exe:
+    # Сборка ChessCoach.exe на каждом PR: ошибки C# видны до слияния, а не в релизе.
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Сборка exe
+        shell: pwsh
+        run: ./build.ps1 -Out "$env:GITHUB_WORKSPACE\out\ChessCoach.exe" -Version pr

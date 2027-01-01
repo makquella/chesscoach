@@ -1,6 +1,6 @@
 // Разбор времени: сколько уходит на ход, где спешка, а где лишние раздумья. Работает по часам из PGN.
 import * as C from './core.js';
-import { $t, plural, isEn } from './i18n.js';
+import { $t, plural, isEn, isUk } from './i18n.js';
 
 const HERO_MOVES = 40; // на столько ходов рассчитываем контроль, как это делает Lichess
 
@@ -147,7 +147,7 @@ function advise(r) {
   if (out.length) return out.sort((a, b) => b[0] - a[0])[0][1];
   if (enough(l) && enough(m) && l.avg >= m.avg * 1.25 && l.avg - m.avg >= 1)
     return $t`Долгие раздумья не окупаются: после них ты теряешь ${one(l.avg)}% шансов за ход, а когда думаешь меньше, ${one(m.avg)}%. Если за ${secs(lim.long)} решения нет, делай самый надёжный ход из найденных.`;
-  if (r.easy >= 5) return $t`Ты долго думал над очевидными ходами: ${isEn ? r.easy + ' times' : plural(r.easy, 'раз', 'раза', 'раз')}, всего ${secs(r.wasted)}. Делай их быстрее, время пригодится в сложных местах.`;
+  if (r.easy >= 5) return $t`Ты долго думал над очевидными ходами: ${isEn ? r.easy + ' times' : isUk ? plural(r.easy, 'раз', 'рази', 'разів') : plural(r.easy, 'раз', 'раза', 'раз')}, всего ${secs(r.wasted)}. Делай их быстрее, время пригодится в сложных местах.`;
   return all.n >= 60 && r.serious >= 10 ? $t('Заметных проблем со временем нет: спешка и нехватка времени ошибок почти не добавляют.') : $t('Для вывода данных пока мало. Разбери ещё несколько партий.');
 }
 const tcName = tc => { const { base, inc } = parseTc(tc); return (base < 60 ? base + $t(' с') : +(base / 60).toFixed(1)) + '+' + inc; };

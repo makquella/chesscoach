@@ -93,7 +93,7 @@ final class Host {
             case "uci": write("sf", arg)
             case "enginew":
                 let id = arg.trimmingCharacters(in: .whitespaces)
-                guard Host.validWorker(id) else { throw HostError(Lang.t("неверный номер процесса движка", "invalid engine process number")) }
+                guard Host.validWorker(id) else { throw HostError(Lang.t("неверный номер процесса движка", "invalid engine process number", "неправильний номер процесу рушія")) }
                 try startEngine("sf" + id, exe: Paths.bin.appendingPathComponent("stockfish"), args: [], prefix: "uciw \(id) ", exit: "exitw \(id)", filterUci: true, buffer: true)
             case "uciw":
                 guard let i = arg.firstIndex(of: " ") else { break }
@@ -151,7 +151,7 @@ final class Host {
     // MARK: движки
 
     private func net(_ level: String) throws -> URL {
-        guard level.range(of: "^1[1-9]00\\z", options: .regularExpression) != nil else { throw HostError(Lang.t("нет такого уровня Maia", "no such Maia level")) }
+        guard level.range(of: "^1[1-9]00\\z", options: .regularExpression) != nil else { throw HostError(Lang.t("нет такого уровня Maia", "no such Maia level", "немає такого рівня Maia")) }
         return Paths.resources.appendingPathComponent("maia/maia-\(level).pb.gz")
     }
 
@@ -159,7 +159,7 @@ final class Host {
     // Температура 1.0: вероятности ходов ровно те, на которых сеть обучена.
     private func startMaia(_ arg: String) throws {
         let p = arg.split(separator: " ").map(String.init)
-        guard p.count == 2 else { throw HostError(Lang.t("неверный запрос", "invalid request")) }
+        guard p.count == 2 else { throw HostError(Lang.t("неверный запрос", "invalid request", "неправильний запит")) }
         let lc0 = Paths.bin.appendingPathComponent("lc0")
         // Lc0 собран только для Apple Silicon: на Mac с Intel сразу говорим понятными словами, а не «Bad CPU type».
         #if arch(x86_64)
@@ -167,14 +167,14 @@ final class Host {
         #else
         let native = true
         #endif
-        guard native, FileManager.default.isExecutableFile(atPath: lc0.path) else { throw HostError(Lang.t("Maia на Mac работает только на Apple Silicon (M1 и новее)", "On Mac, Maia needs Apple Silicon (M1 or newer)")) }
+        guard native, FileManager.default.isExecutableFile(atPath: lc0.path) else { throw HostError(Lang.t("Maia на Mac работает только на Apple Silicon (M1 и новее)", "On Mac, Maia needs Apple Silicon (M1 or newer)", "Maia на Mac працює лише на Apple Silicon (M1 і новіших)")) }
         try startEngine("maia", exe: lc0, args: ["--backend=" + (p[0] == "gpu" ? "metal" : "blas"), "--verbose-move-stats", "--policy-softmax-temp=1.0", "--weights=" + (try net(p[1])).path],
                         prefix: "maiauci ", exit: "maiaexit", filterUci: false, buffer: false)
     }
 
     private func startEngine(_ tag: String, exe: URL, args: [String], prefix: String, exit: String, filterUci: Bool, buffer: Bool) throws {
         stopEngine(tag)
-        guard FileManager.default.isExecutableFile(atPath: exe.path) else { throw HostError(Lang.t("нет файла ", "missing file ") + exe.lastPathComponent) }
+        guard FileManager.default.isExecutableFile(atPath: exe.path) else { throw HostError(Lang.t("нет файла ", "missing file ", "немає файлу ") + exe.lastPathComponent) }
         let e = try Engine(exe: exe, args: args)
         engines[tag] = e
         e.start(prefix: prefix, exit: exit, filterUci: filterUci, buffer: buffer,
@@ -268,7 +268,7 @@ final class Host {
         let (id, path) = sp
         guard path.range(of: "^[A-Za-z0-9_-]{1,40}/games/(archives|\\d{4}/\\d{2})\\z", options: .regularExpression) != nil,
               let url = URL(string: "https://api.chess.com/pub/player/" + path.lowercased()) else {
-            send("cc \(id) 0 " + Lang.t("неверный ник", "invalid username")); return
+            send("cc \(id) 0 " + Lang.t("неверный ник", "invalid username", "неправильний нік")); return
         }
         fetch(URLRequest(url: url), prefix: "cc \(id) ", bodyOnError: false)
     }
@@ -280,9 +280,9 @@ final class Host {
         let (id, path) = sp
         let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
         let nick = parts.first ?? "", query = parts.count > 1 ? parts[1] : ""
-        guard nick.range(of: "^[A-Za-z0-9_-]{2,30}\\z", options: .regularExpression) != nil else { send("li \(id) 0 " + Lang.t("неверный ник", "invalid username")); return }
+        guard nick.range(of: "^[A-Za-z0-9_-]{2,30}\\z", options: .regularExpression) != nil else { send("li \(id) 0 " + Lang.t("неверный ник", "invalid username", "неправильний нік")); return }
         for p in query.split(separator: "&") where String(p).range(of: Host.liParam, options: .regularExpression) == nil {
-            send("li \(id) 0 " + Lang.t("неверный параметр запроса", "invalid request parameter")); return
+            send("li \(id) 0 " + Lang.t("неверный параметр запроса", "invalid request parameter", "неправильний параметр запиту")); return
         }
         guard let url = URL(string: "https://lichess.org/api/games/user/" + nick + (query.isEmpty ? "" : "?" + query)) else { return }
         var req = URLRequest(url: url)
@@ -294,10 +294,10 @@ final class Host {
     private func fetchAi(_ arg: String) {
         let p = arg.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
         guard let id = p.first, !id.isEmpty else { return }
-        guard p.count == 4 else { send("ai \(id) 0 " + Lang.t("неверный запрос", "invalid request")); return }
+        guard p.count == 4 else { send("ai \(id) 0 " + Lang.t("неверный запрос", "invalid request", "неправильний запит")); return }
         guard let url = URL(string: p[1]), let scheme = url.scheme?.lowercased(),
               scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1"].contains(url.host?.lowercased() ?? "")) else {
-            send("ai \(id) 0 " + Lang.t("разрешены только https:// или http://localhost", "only https:// or http://localhost are allowed")); return
+            send("ai \(id) 0 " + Lang.t("разрешены только https:// или http://localhost", "only https:// or http://localhost are allowed", "дозволено лише https:// або http://localhost")); return
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -305,7 +305,7 @@ final class Host {
         req.httpBody = Data(p[3].utf8)
         if p[2] != "-" {
             guard let d = Data(base64Encoded: p[2]), let auth = String(data: d, encoding: .utf8), !auth.contains("\n"), !auth.contains("\r") else {
-                send("ai \(id) 0 " + Lang.t("неверный заголовок Authorization", "invalid Authorization header")); return
+                send("ai \(id) 0 " + Lang.t("неверный заголовок Authorization", "invalid Authorization header", "неправильний заголовок Authorization")); return
             }
             req.setValue(auth, forHTTPHeaderField: "Authorization")
         }

@@ -71,17 +71,17 @@ static class Program
             {
                 try { acquired = mutex.WaitOne(isRestarting ? 5000 : 0, false); }
                 catch (AbandonedMutexException) { acquired = true; }
-                if (!acquired) { MessageBox.Show(Lang.T("Chess Coach уже запущен.", "Chess Coach is already running."), "Chess Coach"); return; }
+                if (!acquired) { MessageBox.Show(Lang.T("Chess Coach уже запущен.", "Chess Coach is already running.", "Chess Coach уже запущено."), "Chess Coach"); return; }
 
                 Directory.CreateDirectory(DataDir);
                 string curVer = Updater.GetCurrentVersion();
                 BootCheckInfo boot = Updater.PrepareBoot(DataDir, Application.ExecutablePath, curVer);
                 if (boot.Result == BootCheckResult.OfferRollback)
                 {
-                    string prevLabel = string.IsNullOrEmpty(boot.PrevVersion) ? Lang.T("предыдущей версии", "the previous version") : Lang.T("версии ", "version ") + boot.PrevVersion;
+                    string prevLabel = string.IsNullOrEmpty(boot.PrevVersion) ? Lang.T("предыдущей версии", "the previous version", "попередньої версії") : Lang.T("версии ", "version ", "версії ") + boot.PrevVersion;
                     DialogResult dr = MessageBox.Show(
-                        Lang.T("Новая версия Chess Coach (", "The new version of Chess Coach (") + curVer + Lang.T(") три раза подряд не смогла запуститься.\n\nОткатиться к ", ") failed to start three times in a row.\n\nRoll back to ") + prevLabel + "?",
-                        Lang.T("Chess Coach: восстановление", "Chess Coach: recovery"),
+                        Lang.T("Новая версия Chess Coach (", "The new version of Chess Coach (", "Нова версія Chess Coach (") + curVer + Lang.T(") три раза подряд не смогла запуститься.\n\nОткатиться к ", ") failed to start three times in a row.\n\nRoll back to ", ") тричі поспіль не змогла запуститися.\n\nПовернутися до ") + prevLabel + "?",
+                        Lang.T("Chess Coach: восстановление", "Chess Coach: recovery", "Chess Coach: відновлення"),
                         MessageBoxButtons.YesNo,
                         MessageBoxIcon.Warning);
                     if (dr == DialogResult.Yes)
@@ -93,7 +93,7 @@ static class Program
                         }
                         else
                         {
-                            MessageBox.Show(rbErr + Lang.T("\n\nМожно вручную заменить ChessCoach.exe файлом ChessCoach.exe.old.", "\n\nYou can replace ChessCoach.exe with ChessCoach.exe.old manually."), "Chess Coach", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            MessageBox.Show(rbErr + Lang.T("\n\nМожно вручную заменить ChessCoach.exe файлом ChessCoach.exe.old.", "\n\nYou can replace ChessCoach.exe with ChessCoach.exe.old manually.", "\n\nМожна вручну замінити ChessCoach.exe файлом ChessCoach.exe.old."), "Chess Coach", MessageBoxButtons.OK, MessageBoxIcon.Error);
                             Updater.ResetBootFailsAfterDecline(DataDir, curVer);
                         }
                     }
@@ -104,7 +104,7 @@ static class Program
                 }
                 if (!RestartRequested) Run();
             }
-            catch (Exception ex) { MessageBox.Show(ex.Message, Lang.T("Chess Coach: ошибка запуска", "Chess Coach: startup error"), MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, Lang.T("Chess Coach: ошибка запуска", "Chess Coach: startup error", "Chess Coach: помилка запуску"), MessageBoxButtons.OK, MessageBoxIcon.Error); }
             finally
             {
                 if (acquired) { try { mutex.ReleaseMutex(); } catch { } }
@@ -126,7 +126,7 @@ static class Program
             }
             catch (Exception ex)
             {
-                MessageBox.Show(Lang.T("Не удалось перезапустить Chess Coach: ", "Couldn't restart Chess Coach: ") + ex.Message, "Chess Coach", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(Lang.T("Не удалось перезапустить Chess Coach: ", "Couldn't restart Chess Coach: ", "Не вдалося перезапустити Chess Coach: ") + ex.Message, "Chess Coach", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }
@@ -184,25 +184,26 @@ static class Program
 // а до первого выбора берётся язык Windows.
 static class Lang
 {
-    public static bool En;
+    public static bool En, Uk;
+    static bool Known(string l) { return l == "ru" || l == "en" || l == "uk"; }
     public static void Init(string dataDir)
     {
         string l = null;
         try { string f = Path.Combine(dataDir, "lang.txt"); if (File.Exists(f)) l = File.ReadAllText(f).Trim(); } catch { }
-        if (l != "ru" && l != "en")
+        if (!Known(l))
         {
             string sys = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-            l = (sys == "ru" || sys == "uk" || sys == "be" || sys == "kk") ? "ru" : "en";
+            l = sys == "uk" ? "uk" : (sys == "ru" || sys == "be" || sys == "kk") ? "ru" : "en";
         }
-        En = l == "en";
+        En = l == "en"; Uk = l == "uk";
     }
     public static void Save(string dataDir, string l)
     {
-        if (l != "ru" && l != "en") return;
-        En = l == "en";
+        if (!Known(l)) return;
+        En = l == "en"; Uk = l == "uk";
         try { Directory.CreateDirectory(dataDir); File.WriteAllText(Path.Combine(dataDir, "lang.txt"), l); } catch { }
     }
-    public static string T(string ru, string en) { return En ? en : ru; }
+    public static string T(string ru, string en, string uk) { return En ? en : Uk ? uk : ru; }
 }
 
 class MainForm : Form
@@ -407,7 +408,7 @@ class MainForm : Form
         Load += async delegate
         {
             try { await Init(); }
-            catch (WebView2RuntimeNotFoundException) { Fatal(Lang.T("Не найден Microsoft Edge WebView2 Runtime. Установите его с сайта Microsoft и запустите программу снова.", "Microsoft Edge WebView2 Runtime wasn't found. Install it from the Microsoft website and start the app again.")); }
+            catch (WebView2RuntimeNotFoundException) { Fatal(Lang.T("Не найден Microsoft Edge WebView2 Runtime. Установите его с сайта Microsoft и запустите программу снова.", "Microsoft Edge WebView2 Runtime wasn't found. Install it from the Microsoft website and start the app again.", "Не знайдено Microsoft Edge WebView2 Runtime. Встановіть його з сайту Microsoft і запустіть програму знову.")); }
             catch (Exception ex) { Fatal(ex.Message); }
         };
         Shown += delegate
@@ -777,7 +778,7 @@ class MainForm : Form
         }
         catch (IOException ex)
         {
-            throw new IOException(Lang.T("Не удалось обновить файл ", "Couldn't update the file ") + Path.GetFileName(target) + Lang.T(". Закрой другие копии программы и повтори запуск.", ". Close other copies of the app and start it again."), ex);
+            throw new IOException(Lang.T("Не удалось обновить файл ", "Couldn't update the file ", "Не вдалося оновити файл ") + Path.GetFileName(target) + Lang.T(". Закрой другие копии программы и повтори запуск.", ". Close other copies of the app and start it again.", ". Закрий інші копії програми й запусти знову."), ex);
         }
     }
 
@@ -885,7 +886,7 @@ class MainForm : Form
         string id = arg.Substring(0, arg.IndexOf(' ')), path = arg.Substring(id.Length + 1), reply;
         try
         {
-            if (!Regex.IsMatch(path, "^[A-Za-z0-9_-]{1,40}/games/(archives|\\d{4}/\\d{2})$")) throw new ArgumentException(Lang.T("неверный ник", "invalid username"));
+            if (!Regex.IsMatch(path, "^[A-Za-z0-9_-]{1,40}/games/(archives|\\d{4}/\\d{2})$")) throw new ArgumentException(Lang.T("неверный ник", "invalid username", "неправильний нік"));
             using (HttpResponseMessage r = await http.GetAsync("https://api.chess.com/pub/player/" + path.ToLowerInvariant()))
                 reply = (int)r.StatusCode + " " + (r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync() : "");
         }
@@ -902,9 +903,9 @@ class MainForm : Form
         {
             int q = path.IndexOf('?');
             string nick = q < 0 ? path : path.Substring(0, q), query = q < 0 ? "" : path.Substring(q + 1);
-            if (!Regex.IsMatch(nick, "^[A-Za-z0-9_-]{2,30}\\z")) throw new ArgumentException(Lang.T("неверный ник", "invalid username"));
+            if (!Regex.IsMatch(nick, "^[A-Za-z0-9_-]{2,30}\\z")) throw new ArgumentException(Lang.T("неверный ник", "invalid username", "неправильний нік"));
             foreach (string p in query.Split(new[] { '&' }, StringSplitOptions.RemoveEmptyEntries))
-                if (!liParam.IsMatch(p)) throw new ArgumentException(Lang.T("неверный параметр запроса", "invalid request parameter"));
+                if (!liParam.IsMatch(p)) throw new ArgumentException(Lang.T("неверный параметр запроса", "invalid request parameter", "неправильний параметр запиту"));
             using (var req = new HttpRequestMessage(HttpMethod.Get, "https://lichess.org/api/games/user/" + nick + (query.Length > 0 ? "?" + query : "")))
             {
                 req.Headers.Accept.ParseAdd("application/x-ndjson");
@@ -934,10 +935,10 @@ class MainForm : Form
         if (i1 <= 0) return;
         string id = arg.Substring(0, i1);
         int i2 = arg.IndexOf(' ', i1 + 1);
-        if (i2 <= i1) { if (!IsDisposed) Send("ai " + id + Lang.T(" 0 неверный запрос", " 0 invalid request")); return; }
+        if (i2 <= i1) { if (!IsDisposed) Send("ai " + id + Lang.T(" 0 неверный запрос", " 0 invalid request", " 0 неправильний запит")); return; }
         string urlStr = arg.Substring(i1 + 1, i2 - i1 - 1);
         int i3 = arg.IndexOf(' ', i2 + 1);
-        if (i3 <= i2) { if (!IsDisposed) Send("ai " + id + Lang.T(" 0 неверный запрос", " 0 invalid request")); return; }
+        if (i3 <= i2) { if (!IsDisposed) Send("ai " + id + Lang.T(" 0 неверный запрос", " 0 invalid request", " 0 неправильний запит")); return; }
         string authB64 = arg.Substring(i2 + 1, i3 - i2 - 1);
         string bodyJson = arg.Substring(i3 + 1);
         string reply;
@@ -945,7 +946,7 @@ class MainForm : Form
         {
             Uri uri;
             if (!Uri.TryCreate(urlStr, UriKind.Absolute, out uri) || !IsAllowedAiUrl(uri))
-                throw new ArgumentException(Lang.T("разрешены только https:// или http://localhost", "only https:// or http://localhost are allowed"));
+                throw new ArgumentException(Lang.T("разрешены только https:// или http://localhost", "only https:// or http://localhost are allowed", "дозволено лише https:// або http://localhost"));
             using (var req = new HttpRequestMessage(HttpMethod.Post, uri))
             {
                 req.Content = new StringContent(bodyJson, Encoding.UTF8, "application/json");
@@ -953,7 +954,7 @@ class MainForm : Form
                 {
                     string auth = Encoding.UTF8.GetString(Convert.FromBase64String(authB64));
                     if (!req.Headers.TryAddWithoutValidation("Authorization", auth))
-                        throw new ArgumentException(Lang.T("неверный заголовок Authorization", "invalid Authorization header"));
+                        throw new ArgumentException(Lang.T("неверный заголовок Authorization", "invalid Authorization header", "неправильний заголовок Authorization"));
                 }
                 using (HttpResponseMessage r = await http.SendAsync(req))
                     reply = (int)r.StatusCode + " " + await r.Content.ReadAsStringAsync();
@@ -1161,7 +1162,7 @@ class MainForm : Form
 
     string Net(string level)
     {
-        if (!Regex.IsMatch(level, "^1[1-9]00$")) throw new ArgumentException(Lang.T("нет такого уровня Maia", "no such Maia level"));
+        if (!Regex.IsMatch(level, "^1[1-9]00$")) throw new ArgumentException(Lang.T("нет такого уровня Maia", "no such Maia level", "немає такого рівня Maia"));
         return Path.Combine(bin, "lc0", "maia-" + level + ".pb.gz");
     }
 
@@ -1182,7 +1183,7 @@ class MainForm : Form
     void StartPoolWorker(string arg)
     {
         string id = arg.Trim();
-        if (!ValidWorkerId(id)) throw new ArgumentException(Lang.T("неверный номер процесса движка", "invalid engine process number"));
+        if (!ValidWorkerId(id)) throw new ArgumentException(Lang.T("неверный номер процесса движка", "invalid engine process number", "неправильний номер процесу рушія"));
         StartEngineAsync("sf" + id, Path.Combine(bin, "stockfish-19.exe"), "", "uciw " + id + " ", "exitw " + id, true, true);
     }
 

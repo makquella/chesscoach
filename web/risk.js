@@ -68,4 +68,4 @@ export function warn(prof, keys) {
   return r ? $t`Осторожно: ${r.label} ты ошибаешься в ${times(r.rr)} чаще обычного.` : null;
 }
 
-export const times = rr => isEn ? rr.toFixed(1) + '×' : rr.toFixed(1).replace('.', ',') + ' раза';
+export const times = rr => isEn ? rr.toFixed(1) + '×' : rr.toFixed(1).replace('.', ',') + ' раза' // так и по-украински: «у 2,5 раза»;

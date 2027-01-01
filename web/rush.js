@@ -3,7 +3,7 @@
 import { Chess } from './lib/chess.js';
 import * as C from './core.js';
 import * as T from './tactics.js';
-import { $t, isEn } from './i18n.js';
+import { $t, isEn, plural } from './i18n.js';
 
 export const MINUTES = [3, 5], LIVES = 3;
 // Первая задача на 600 ниже рейтинга, не легче 400; дальше +60 за каждую решённую.
@@ -28,7 +28,7 @@ let R = null; // идущий забег
 export function init(deps) { D = deps; }
 const $ = s => document.querySelector(s), main = () => $('#main');
 const live = r => R === r && D.view() === 'train';
-const mins = m => isEn ? m + (m === 1 ? ' minute' : ' minutes') : m + (m % 10 === 1 && m % 100 !== 11 ? ' минута' : m % 10 >= 2 && m % 10 <= 4 && (m % 100 < 12 || m % 100 > 14) ? ' минуты' : ' минут');
+const mins = m => isEn ? m + (m === 1 ? ' minute' : ' minutes') : plural(m, $t('минута'), $t('минуты'), $t('минут'));
 const clk = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
 export function stop() { if (R) { clearInterval(R.tick); R = null; } }

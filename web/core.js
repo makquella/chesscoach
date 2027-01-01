@@ -1,7 +1,8 @@
 // Чистая шахматная логика: оценки, классы ходов, точность, подсказки тренера.
 import { Chess } from './lib/chess.js';
 import { VAL, gainOf, see, fig, uciMove, idea, why } from './explain.js';
-import { $t, isEn } from './i18n.js';
+import { $t, isEn, isUk } from './i18n.js';
+import { classify, STRUCTS } from './struct.js';
 export { FIG, fig, uciMove, THEMES, tip, idea, see } from './explain.js';
 
 export const CLS = {
@@ -204,7 +205,7 @@ export function phases(mvs) {
 }
 
 // ---------- объяснения ----------
-const GEN = isEn ? { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' } : { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя' };
+const GEN = isEn ? { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' } : isUk ? { p: 'пішака', n: 'коня', b: 'слона', r: 'тури', q: 'ферзя' } : { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя' };
 // Материальный итог варианта для стороны color; вариант обрывается на спокойной позиции.
 export function swing(fen, pv, color) {
   const ch = new Chess(fen); let sum = 0, quiet = 0, first = null;
@@ -286,7 +287,18 @@ export function judge(mvs, ev, i, book, prevLoss, inBook, phase) {
   const down = swing(m.after, pun, me).v + gainOf(m), up = swing(m.before, top.pv, me).v;
   Object.assign(r, why({ mvs, i, phase, line: pun, best: top.pv, down, up, wa, wb, drawn: b.wp === 50,
     mateFor: mb < 0 && !(ma < 0) ? -mb : 0, mateHad: ma > 0 && ma <= 6 ? ma : 0 }));
+  // Стратегическая ошибка в знакомой пешечной структуре: добавляем план из «Планов по структурам».
+  if (r.fenBest) { if (phase < 2) { const t = planTip(r.fenBest, me, i, r.strat); if (t) r.text += ' ' + t; } delete r.fenBest; }
   return r;
+}
+
+// Совет по плану для знакомой структуры: свой, если структура твоя, иначе — как играть против неё.
+// Совет даём к ошибкам в структуре (поля, пешки, король); к пассивным фигурам — только в закрытых структурах.
+export function planTip(fen, me, seed = 0, kind = 'outpost') {
+  const s = classify(fen); if (!s || !STRUCTS[s.key]) return '';
+  if (!['outpost', 'weak', 'passer', 'king', 'passive'].includes(kind) || (s.key === 'open' && kind === 'passive')) return '';
+  const list = STRUCTS[s.key][s.owner == null || s.owner === me ? 'own' : 'vs'], t = list[seed % list.length];
+  return $t`План в структуре «${STRUCTS[s.key].name}»: ${t[0].toLowerCase() + t.slice(1)}`;
 }
 
 // Уточняет текст бриллианта: line — ответ движка на принятие жертвы.
@@ -315,7 +327,7 @@ export function accuracy(ev, notes, mvs) {
 }
 
 // Меняется, когда меняются тексты или правила оценки: старые разборы пересчитываются по сохранённым оценкам движка.
-export const VERSION = 4;
+export const VERSION = 5;
 export function refresh(g, book) {
   const old = g.an, an = { ...finish(g, old.ev, book), preset: old.preset, mz: old.mz };
   an.notes.forEach((n, i) => {

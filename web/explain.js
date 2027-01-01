@@ -1,6 +1,7 @@
 // Тренер: находит в позиции причину ошибки (вилка, связка, снятая защита…) и объясняет её словами.
 import { Chess } from './lib/chess.js';
-import { $t, isEn } from './i18n.js';
+import { $t, isEn, isUk, plural } from './i18n.js';
+import { reason as stratReason } from './strategy.js';
 
 export const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 export const FIG = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' };
@@ -21,16 +22,22 @@ export function see(ch, sq) {
 
 // Падежи нужны русскому тексту; в английском у фигуры одно имя.
 const PIECE_EN = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
-const NOM = isEn ? PIECE_EN : { p: 'пешка', n: 'конь', b: 'слон', r: 'ладья', q: 'ферзь', k: 'король' };
-const ACC = isEn ? PIECE_EN : { p: 'пешку', n: 'коня', b: 'слона', r: 'ладью', q: 'ферзя', k: 'короля' };
-const GEN = isEn ? PIECE_EN : { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя', k: 'короля' };
-const DAT = isEn ? PIECE_EN : { p: 'пешке', n: 'коню', b: 'слону', r: 'ладье', q: 'ферзю', k: 'королю' };
-const INS = isEn ? PIECE_EN : { p: 'пешкой', n: 'конём', b: 'слоном', r: 'ладьёй', q: 'ферзём', k: 'королём' };
-const behind = t => isEn ? 'behind it' : t === 'p' || t === 'r' ? 'за ней' : 'за ним';
+// В украинском у фигур свои падежи, а пешка (пішак) мужского рода, ладья (тура) женского.
+const NOM = isEn ? PIECE_EN : isUk ? { p: 'пішак', n: 'кінь', b: 'слон', r: 'тура', q: 'ферзь', k: 'король' } : { p: 'пешка', n: 'конь', b: 'слон', r: 'ладья', q: 'ферзь', k: 'король' };
+const ACC = isEn ? PIECE_EN : isUk ? { p: 'пішака', n: 'коня', b: 'слона', r: 'туру', q: 'ферзя', k: 'короля' } : { p: 'пешку', n: 'коня', b: 'слона', r: 'ладью', q: 'ферзя', k: 'короля' };
+const GEN = isEn ? PIECE_EN : isUk ? { p: 'пішака', n: 'коня', b: 'слона', r: 'тури', q: 'ферзя', k: 'короля' } : { p: 'пешки', n: 'коня', b: 'слона', r: 'ладьи', q: 'ферзя', k: 'короля' };
+const DAT = isEn ? PIECE_EN : isUk ? { p: 'пішакові', n: 'коневі', b: 'слонові', r: 'турі', q: 'ферзеві', k: 'королеві' } : { p: 'пешке', n: 'коню', b: 'слону', r: 'ладье', q: 'ферзю', k: 'королю' };
+const INS = isEn ? PIECE_EN : isUk ? { p: 'пішаком', n: 'конем', b: 'слоном', r: 'турою', q: 'ферзем', k: 'королем' } : { p: 'пешкой', n: 'конём', b: 'слоном', r: 'ладьёй', q: 'ферзём', k: 'королём' };
+const fem = t => isUk ? t === 'r' : 'pr'.includes(t);
+const behind = t => isEn ? 'behind it' : isUk ? (fem(t) ? 'за нею' : 'за ним') : fem(t) ? 'за ней' : 'за ним';
+// Окончания прошедшего времени и краткого причастия: «защищал/защищала», «вынужден/вынуждена».
+const pastEnd = t => isEn ? '' : isUk ? (fem(t) ? 'ла' : 'в') : fem(t) ? 'а' : '';
+const forcedEnd = t => isEn ? '' : isUk ? (fem(t) ? 'а' : 'ий') : fem(t) ? 'а' : '';
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const at = (word, p) => p.type === 'k' ? word[p.type] : $t`${word[p.type]} на ${p.square}`;
 const list = (word, ps) => { const a = ps.slice(0, 3).map(p => at(word, p)); return a.length > 1 ? a.slice(0, -1).join(', ') + $t(' и ') + a.at(-1) : a[0]; };
 export const material = v => isEn ? (v >= 8 ? 'a queen' : v >= 5 ? 'a rook' : v >= 3 ? 'a minor piece' : v >= 2 ? 'the exchange or two pawns' : 'a pawn')
+  : isUk ? (v >= 8 ? 'ферзя' : v >= 5 ? 'туру' : v >= 3 ? 'легку фігуру' : v >= 2 ? 'якість або пару пішаків' : 'пішака')
   : v >= 8 ? 'ферзя' : v >= 5 ? 'ладью' : v >= 3 ? 'лёгкую фигуру' : v >= 2 ? 'качество или пару пешек' : 'пешку';
 
 const other = c => c === 'w' ? 'b' : 'w';
@@ -118,7 +125,7 @@ function told(k, s) {
     case 'fork': return pick(s, $t`Соперник ставит вилку: ${R}, под ударом ${list(NOM, k.targets)}.`, $t`${R} — двойной удар. Атакованы ${list(NOM, k.targets)}, спасти всё нельзя.`, $t`После ${R} одна фигура бьёт сразу несколько целей: ${list(NOM, k.targets)}.`);
     case 'doubleCheck': return $t`Двойной шах: ${R}, от которого можно только уйти королём.`;
     case 'disc': return k.check ? $t`Вскрытый шах: ${R} освобождает линию, и ${at(NOM, k.by)} даёт шах королю.` : pick(s, $t`Вскрытое нападение: ${R} освобождает дорогу, и ${at(NOM, k.by)} бьёт ${at(ACC, k.target)}.`, $t`${R} открывает линию ${DAT[k.by.type]}, под ударом ${at(NOM, k.target)}.`);
-    case 'overload': return $t`Перегрузка: после ${R} ${at(NOM, k.defender)} вынужден${'pr'.includes(k.defender.type) ? (isEn ? '' : 'а') : ''} защищать сразу ${list(ACC, k.targets)}.`;
+    case 'overload': return $t`Перегрузка: после ${R} ${at(NOM, k.defender)} вынужден${forcedEnd(k.defender.type)} защищать сразу ${list(ACC, k.targets)}.`;
     case 'pin': return pick(s, $t`Связка: после ${R} ${at(NOM, k.front)} не может отойти, ${behind(k.front.type)} ${NOM[k.back.type]}.`, $t`${R} связывает ${at(ACC, k.front)}: ${behind(k.front.type)} стоит ${NOM[k.back.type]}.`);
     case 'skewer': return pick(s, $t`Сквозной удар: ${R}, ${NOM[k.front.type]} уходит, и открывается ${at(NOM, k.back)}.`, $t`${R} бьёт насквозь: ${NOM[k.front.type]} отойдёт, а ${at(NOM, k.back)} останется под боем.`);
     case 'trap': return pick(s, $t`${R} ловит ${at(ACC, k.target)}: безопасных полей больше нет.`, $t`После ${R} ${at(DAT, k.target)} некуда уйти.`);
@@ -128,7 +135,7 @@ function toldCause(c, m, x, s) {
   const R = fig(x.san), v = c.v;
   switch (c.kind) {
     case 'enprise': return pick(s, $t`${cap(NOM[v.type])} на ${v.square} сразу попадает под бой: ${R}.`, $t`На поле ${v.square} ${ACC[v.type]} просто забирают: ${R}.`, $t`Поле ${v.square} под контролем соперника, ${R} и ${GEN[v.type]} нет.`);
-    case 'guard': return pick(s, $t`Ход снял защиту с ${GEN[v.type]} на ${v.square}, и соперник забирает: ${R}.`, $t`${cap(NOM[m.piece])} защищал${'pr'.includes(m.piece) ? (isEn ? '' : 'а') : ''} ${ACC[v.type]} на ${v.square}. Теперь защиты нет: ${R}.`);
+    case 'guard': return pick(s, $t`Ход снял защиту с ${GEN[v.type]} на ${v.square}, и соперник забирает: ${R}.`, $t`${cap(NOM[m.piece])} защищал${pastEnd(m.piece)} ${ACC[v.type]} на ${v.square}. Теперь защиты нет: ${R}.`);
     case 'opened': return pick(s, $t`Ход освободил линию, и ${NOM[x.piece]} с ${x.from} бьёт ${ACC[v.type]} на ${v.square}.`, $t`После хода открылась дорога ${DAT[x.piece]} на ${x.from}: ${R}.`);
     case 'ignored': return pick(s, $t`Соперник уже нападал на ${ACC[v.type]} на ${v.square}, а ход ничего с этим не делает: ${R}.`, $t`Угроза ${DAT[v.type]} на ${v.square} осталась без ответа, и следует ${R}.`, $t`${cap(NOM[v.type])} на ${v.square} под боем ещё с прошлого хода. Соперник забирает: ${R}.`);
     case 'loose': return pick(s, $t`${cap(NOM[v.type])} на ${v.square} без защиты, соперник забирает: ${R}.`, $t`${R}, и ${GEN[v.type]} нет: на ${v.square} никто не защищал.`);
@@ -168,7 +175,7 @@ export function idea(fen, uci, phase) {
   if (m.san.startsWith('O-O')) return $t('прячет короля и вводит в игру ладью');
   if (m.captured && VAL[m.captured] >= 3 && gainOf(m) - see(ch, m.to) >= 2) return $t`забирает ${ACC[m.captured]} на ${m.to}${ch.inCheck() ? $t(' с шахом') : ''}`;
   if (k?.kind === 'mate') return $t('ставит мат');
-  if (k) return { fork: () => $t`нападает сразу на ${list(ACC, k.targets)}`, doubleCheck: () => $t('объявляет двойной шах'), disc: () => k.check ? $t`вскрывает шах от ${GEN[k.by.type]} на ${k.by.square}` : $t`вскрывает нападение на ${at(ACC, k.target)}`, overload: () => $t`перегружает ${at(ACC, k.defender)}`, pin: () => $t`связывает ${at(ACC, k.front)}`, skewer: () => $t`бьёт насквозь по ${NOM[k.back.type] === $t('ферзь') ? $t('ферзю') : DAT[k.back.type]} на ${k.back.square}`, trap: () => $t`ловит ${at(ACC, k.target)}` }[k.kind]();
+  if (k) return { fork: () => $t`нападает сразу на ${list(ACC, k.targets)}`, doubleCheck: () => $t('объявляет двойной шах'), disc: () => k.check ? $t`вскрывает шах от ${GEN[k.by.type]} на ${k.by.square}` : $t`вскрывает нападение на ${at(ACC, k.target)}`, overload: () => $t`перегружает ${at(ACC, k.defender)}`, pin: () => $t`связывает ${at(ACC, k.front)}`, skewer: () => $t`бьёт насквозь по ${k.back.type === 'q' && !isUk ? $t('ферзю') : DAT[k.back.type]} на ${k.back.square}`, trap: () => $t`ловит ${at(ACC, k.target)}` }[k.kind]();
   if (m.captured && gainOf(m) - see(ch, m.to) >= 1) return $t`забирает ${ACC[m.captured]} на ${m.to}`;
   if (m.captured) return $t`разменивает ${ACC[m.captured]} на ${m.to}`;
   const hot = p => p.color === me && VAL[p.type] >= 3 && was.attackers(p.square, foe).some(a => VAL[was.get(a).type] < VAL[p.type]) || (p.color === me && VAL[p.type] >= 3 && was.attackers(p.square, foe).length && !was.attackers(p.square, me).length);
@@ -198,6 +205,28 @@ function quietReason(mvs, i, phase, bestUci, s) {
   if (m.piece === 'n' && 'ah'.includes(m.to[0]) && !m.captured) return pick(s, $t('Конь уходит на край доски, где у него вдвое меньше полей.'), $t('На краю доски конь почти ничего не контролирует.'));
   if (phase === 2 && was.get(bestUci.slice(0, 2))?.type === 'k' && m.piece !== 'k') return $t('В эндшпиле король — боевая фигура, и сейчас его ход важнее.');
   return '';
+}
+
+// Стратегическая причина словами. Привязана к линиям Stockfish: см. strategy.js.
+function strategic(m, line, best, phase, B, s, loss) {
+  let r; try { r = stratReason({ fen: m.before, played: m.lan, line, best, phase, loss }); } catch { return null; }
+  const moves = n => plural(n, $t('безопасный ход'), $t('безопасных хода'), $t('безопасных ходов'));
+  if (!r) return null;
+  const P = { iso: $t`Пешка на ${r.square} становится изолированной: защищать её придётся фигурами, а соперник получит поле перед ней.`,
+    dbl: $t`Пешки сдваиваются на линии ${r.square?.[0]}: они хуже защищают друг друга и поля вокруг.`,
+    back: $t`Пешка на ${r.square} остаётся отсталой: поле перед ней бьёт пешка соперника, и двигать её некуда.` };
+  const text = {
+    outpost: r.piece ? $t`На поле ${r.square} уже стоит ${NOM[r.piece]} соперника, и прогнать его пешкой больше нельзя: это его опорный пункт надолго.`
+      : r.knight ? pick(s, $t`Поле ${r.square} больше никогда не атаковать пешкой: у соперника появляется опорный пункт для коня.`, $t`Ход отдаёт поле ${r.square}: своей пешкой его уже не прогнать, и туда встанет фигура соперника.`)
+      : $t`Ход отдаёт поле ${r.square}: своей пешкой его уже не прогнать, и туда встанет фигура соперника.`,
+    pair: $t('Ты отдаёшь слоновую пару: в открытой игре два слона соперника будут сильнее твоих коня и слона.'),
+    passer: $t`У соперника появляется проходная пешка на ${r.square}: её придётся держать до конца партии.`,
+    weak: P[r.pawn],
+    king: pick(s, $t('Король теряет пешечное укрытие, и фигуры соперника получают к нему подходы.'), $t('Укрытие короля слабеет: соперник быстрее подтянет фигуры к нему.')),
+    passive: $t`Фигуры становятся пассивными: по линии Stockfish у них ${moves(r.a)}, а после ${B} было бы ${r.b}.`,
+    active: $t`Ход оживляет фигуры соперника: у них ${moves(r.a)}, а после ${B} было бы ${r.b}.`,
+  }[r.kind];
+  return text ? { text, kind: r.kind, fenBest: r.fenBest } : null;
 }
 
 export const THEMES = {
@@ -254,8 +283,9 @@ export function why(o) {
       : bm.captured && VAL[bm.captured] >= 3 ? pick(s, $t`${cap(NOM[bm.captured])} на ${bm.to} висит: ${B} забирает.`, $t`Соперник оставил ${ACC[bm.captured]} на ${bm.to}, и ${B} выигрывало материал.`) : $t`${B} начинало выигрыш материала.`;
     return { theme: 'missed', text: $t`${told} Можно было выиграть ${material(up)}.` };
   }
-  const q = bm ? quietReason(mvs, i, phase, best[0], s) : '', reply = line[0] && sans(m.after, line, 1)[0], plan = reply ? idea(m.after, line[0], phase) : '';
+  const q = bm ? quietReason(mvs, i, phase, best[0], s) : '', st = !q && bm ? strategic(m, line, best, phase, B, s, wa - wb) : null, reply = line[0] && sans(m.after, line, 1)[0], plan = reply ? idea(m.after, line[0], phase) : '';
   const R = reply && fig(reply.san), pct = $t`Шансы на победу: было ${Math.round(wa)}%, стало ${Math.round(wb)}%.`;
   const soft = plan ? pick(s, $t`Теперь у соперника сильный ход ${R}: ${plan}. ${pct}`, $t`Ход позволяет ${R}: соперник ${plan}. ${pct}`) : R ? $t`Сильный ответ соперника: ${R}. ${pct}` : pct;
+  if (st) return { theme: phase === 2 ? 'endgame' : 'plan', text: `${st.text} ${pct} ${better}`, strat: st.kind, fenBest: st.fenBest };
   return { theme: phase === 0 ? 'opening' : phase === 2 ? 'endgame' : 'plan', text: `${q || soft} ${better}` };
 }
