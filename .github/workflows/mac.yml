@@ -62,7 +62,7 @@ jobs:
           echo "SHOT_BEGIN"; base64 -i out/selftest/dmg-window.jpg | tr -d '\n'; echo; echo "SHOT_END"
           hdiutil detach "/Volumes/Chess Coach" -force || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ChessCoach-mac
