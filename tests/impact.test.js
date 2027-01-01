@@ -5,12 +5,12 @@ import * as I from '../web/impact.js';
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const DAY = 864e5, T0 = Date.UTC(2026, 9, 1, 12);
 // Партия на 40 полуходов: точность acc, errs зевков героя, рейтинг героя elo.
-function game(k, { hero = 'w', acc = 70, errs = 0, elo = 1200, tc = '180+2', url = 'https://lichess.org/g' + k, opErrs = 0 } = {}) {
+function game(k, { hero = 'w', nick = 'MainNick', acc = 70, errs = 0, elo = 1200, tc = '180+2', url = 'https://lichess.org/g' + k, opErrs = 0 } = {}) {
   const notes = Array.from({ length: 40 }, (_, i) => {
     const mine = (i % 2 === 0) === (hero === 'w'), n = Math.floor(i / 2);
     return { cls: mine ? (n < errs ? 'blunder' : 'good') : (n < opErrs ? 'blunder' : 'good') };
   });
-  return { id: 'g' + k, ts: T0 + k * DAY, hero, start: START, moves: [], url, tc, we: hero === 'w' ? String(elo) : '1500', be: hero === 'b' ? String(elo) : '1500', an: { acc: { [hero]: acc }, notes, ev: [] } };
+  return { id: 'g' + k, ts: T0 + k * DAY, hero, white: hero === 'w' ? nick : 'Opponent', black: hero === 'b' ? nick : 'Opponent', start: START, moves: [], url, tc, we: hero === 'w' ? String(elo) : '1500', be: hero === 'b' ? String(elo) : '1500', an: { acc: { [hero]: acc }, notes, ev: [] } };
 }
 
 describe('impact: польза в цифрах', () => {
@@ -49,6 +49,28 @@ describe('impact: польза в цифрах', () => {
     assert.deepEqual(s.rating, { site: 'li', speed: 'blitz', from: 1200, to: 1390, games: 20 });
     assert.equal(s.drills, 12);
     assert.equal(s.days, 30);
+  });
+
+  it('не склеивает рейтинги двух аккаунтов Lichess в одном контроле', () => {
+    const gs = Array.from({ length: 6 }, (_, k) => game(k, {
+      nick: k < 3 ? 'MainNick' : 'SecondNick', elo: k < 3 ? 1600 + k : 1100 + k - 3,
+    }));
+    const s = I.summary(gs);
+    assert.equal(s.rating, null); // по три партии вместо шести на одном аккаунте
+    assert.equal(s.analysed, 6);
+    assert.doesNotMatch(I.text(s), /рейтинг|−498/);
+    assert.doesNotMatch(I.section(s), /Рейтинг, /);
+  });
+
+  it('считает только партии одного ника независимо от регистра и цвета', () => {
+    const gs = Array.from({ length: 6 }, (_, k) => game(k, {
+      hero: k % 2 ? 'b' : 'w', nick: k % 2 ? 'mainNICK' : 'MainNick', elo: 1600 + k,
+    }));
+    gs.push(game(7, { nick: 'SecondNick', elo: 1102 }), game(8, { nick: '', elo: 900 }));
+    const s = I.summary(gs.reverse());
+    assert.deepEqual(s.rating, { site: 'li', speed: 'blitz', from: 1600, to: 1605, games: 6 });
+    assert.match(I.text(s), /рейтинг \(блиц, Lichess\): \+5 за 6 партий/);
+    assert.doesNotMatch(I.text(s), /mainnick|secondnick|opponent/i);
   });
 
   it('текст для буфера без ников, соперников и самого рейтинга', () => {
