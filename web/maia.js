@@ -5,8 +5,43 @@ import { Chess } from './lib/chess.js';
 import { webPolicy } from './maia-web.js';
 import { $t } from './i18n.js';
 
+// С кем сравнивают ходы из партий: для этих уровней есть свои сети.
 export const LEVELS = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
 export const nearest = r => Math.min(1900, Math.max(1100, Math.round(r / 100) * 100));
+
+// ---------- сила соперника ----------
+// Сеть отвечает за толпу, и случайный ход из её распределения ошибается не так часто, как живой игрок: «1100» теряла за ход
+// 5,8% шансов вместо 7,6%, «1900» 4,8% вместо 3,9%, и в партиях «1900» был сильнее «1100» всего на 198 пунктов Эло.
+// Поэтому вероятности возводятся в степень 1/T: T > 1 даёт больше спорных ходов, T < 1 меньше. T подобрана так, чтобы средняя
+// потеря за ход совпала с людьми этого рейтинга на Lichess; теперь разница 449 пунктов. Ниже 800 живых партий в выборке нет,
+// там продолжена кривая. Ниже 1100 своих сетей нет, играет ближайшая. В браузере сетей три (1200, 1500, 1800), у них своя T.
+// Замеры: tools/bench/README.md.
+const HEAT = {
+  600: [3, 4], 700: [2.7, 3.3], 800: [2.4, 2.8], 900: [1.9, 2.15], 1000: [1.6, 1.8], 1100: [1.35, 1.5], 1200: [1.28, 1.28],
+  1300: [1.15, 1.12], 1400: [1.05, 1.1], 1500: [.91, .91], 1600: [.83, .74], 1700: [.75, .84], 1800: [.68, .68], 1900: [.6, .55],
+};
+export const FOES = Object.keys(HEAT).map(Number);
+export const nearestFoe = r => Math.min(1900, Math.max(600, Math.round(r / 100) * 100));
+// Ходы соперника выбранного уровня из ответа сети [[ход, процент], …]: редкие (меньше 0,4%) отброшены, в сумме 100.
+export function foePolicy(policy, level, web = BROWSER) {
+  if (!policy?.length) return [];
+  const t = (HEAT[level] || HEAT[nearestFoe(level)])[web ? 1 : 0], seen = policy.filter(x => x[1] >= .4);
+  const hot = (seen.length ? seen : policy.slice(0, 1)).map(([u, p]) => [u, (p / 100) ** (1 / t)]), sum = hot.reduce((s, x) => s + x[1], 0);
+  return hot.map(([u, p]) => [u, 100 * p / sum]);
+}
+// Запасной соперник для браузера, где Maia не загрузилась: Stockfish смотрит все ходы на глубину 5, и чем больше ход теряет
+// шансов, тем он реже. Разброс проверен партиями против уровней Maia. lines: [{ win: шансы ходящего, uci }].
+export function foeFromEval(lines, level) {
+  const tau = 10 * Math.exp((600 - level) / 1300), top = Math.max(...lines.map(l => l.win));
+  const hot = lines.map(l => [l.uci, Math.exp((l.win - top) / tau)]), sum = hot.reduce((s, x) => s + x[1], 0);
+  return hot.map(([u, p]) => [u, 100 * p / sum]).sort((a, b) => b[1] - a[1]);
+}
+// Случайный ход по вероятностям.
+export function draw(policy, rnd = Math.random) {
+  let r = rnd() * policy.reduce((s, x) => s + x[1], 0);
+  return (policy.find(x => (r -= x[1]) <= 0) || policy[0])?.[0];
+}
+
 // Для дебютных и вынужденных ходов humanText() ничего не показывает — Maia можно не гонять.
 export const skipMaia = note => note?.cls === 'book' || note?.cls === 'forced';
 const MAX_CACHE = 2000;
@@ -61,6 +96,7 @@ class Maia {
   use(backend) { if (backend !== this.want) { this.want = this.backend = backend; this.dead = ''; this.up = false; this.level = 0; } }
   // Возвращает [[ход, процент], …] по убыванию или null, если Maia недоступна.
   policy(level, pos, epd) {
+    level = Math.max(LEVELS[0], level);
     const key = this.#cacheKey(level, epd);
     const hit = this.#cacheGet(key);
     if (hit) return Promise.resolve(hit);

@@ -1,8 +1,8 @@
-// Экран «Играть»: партия против Maia (Windows) или калиброванного Stockfish (веб-версия) с часами.
+// Экран «Играть»: партия против Maia с часами (в браузере без сети для первой загрузки её заменяет Stockfish).
 import { Chess, DEFAULT_POSITION } from './lib/chess.js';
 import * as C from './core.js';
 import { why as explainWhy, gainOf } from './explain.js';
-import { maia, LEVELS, BROWSER, nearest } from './maia.js';
+import { maia, FOES, BROWSER, nearestFoe, adjustRating, foePolicy, foeFromEval, draw } from './maia.js';
 import * as Prep from './prep.js';
 import { dayKey } from './chesscom.js';
 import * as Risk from './risk.js';
@@ -11,7 +11,8 @@ import { $t } from './i18n.js';
 
 const setup = { level: 0, side: 'w', tc: '', mode: 'normal' };
 const MODES = [['normal', $t('Обычная')], ['coach', $t('С тренером')], ['provoke', $t('Провокатор')]];
-const RANK = { 1100: 'p', 1200: 'p', 1300: 'n', 1400: 'n', 1500: 'b', 1600: 'b', 1700: 'r', 1800: 'r', 1900: 'q' };
+// Фигура на плакате растёт вместе с уровнем.
+const rank = l => l < 900 ? 'p' : l < 1200 ? 'n' : l < 1500 ? 'b' : l < 1800 ? 'r' : 'q';
 const CLOCKS = [['', $t('Без часов')], ['180+2', '3+2'], ['300', $t('5 минут')], ['600', $t('10 минут')], ['900+10', '15+10']];
 
 let D = null;
@@ -86,7 +87,7 @@ export function sparring(fen, side, opts = {}) {
   const db = D.db();
   coachHold = null; coachTries = {}; lastBeforeEv = { key: '', ev: null };
   db.play = {
-    level: opts.level || D.heroLevel(),
+    level: opts.level || D.foeLevel(),
     side: side || fen.split(' ')[1] || 'w',
     start: fen,
     moves: [],
@@ -114,7 +115,7 @@ export function playResult(ch) {
 export function practice(btn, c, moves) {
   const db = D.db(), P = db.play;
   if (P && P.moves.length > (P.from || 0) && !playResult(playPos()) && !btn.dataset.sure) { btn.dataset.sure = 1; btn.textContent = $t('Бросить прошлую партию?'); return; }
-  db.play = { level: D.heroLevel(), side: c.side, moves, from: moves.length, course: c.id, at: Date.now(), resigned: false }; D.save(); D.go('play');
+  db.play = { level: D.foeLevel(), side: c.side, moves, from: moves.length, course: c.id, at: Date.now(), resigned: false }; D.save(); D.go('play');
 }
 
 function theory(P, h, ch) {
@@ -171,17 +172,17 @@ function bindPrep() {
     const nick = $('#prepn').value.trim(); if (!nick || prep.busy) return;
     Object.assign(prep, { nick, busy: true, error: '', data: null }); renderSetup();
     try {
-      const games = await Prep.fetchGames(prep.src, nick);
+      const { src } = prep, games = await Prep.fetchGames(src, nick);
       if (!games.length) throw new Error($t('У этого игрока не нашлось обычных шахматных партий.'));
       const { book, stat } = Prep.build(games);
-      prep.data = { nick, games, book, stat, holes: Prep.holes(games, book) };
+      prep.data = { nick, src, games, book, stat, holes: Prep.holes(games, book) };
     } catch (err) { prep.error = err.message || String(err); }
     prep.busy = false;
     if (D.view() === 'play' && !D.db().play) renderSetup();
   };
   // Цвет соперника: «против его белых» — он белыми, ты чёрными.
   const start = opp => () => {
-    const d = prep.data, db = D.db(), lvl = Math.min(LEVELS.at(-1), Math.max(LEVELS[0], nearest(d.stat.rating || D.heroLevel())));
+    const d = prep.data, db = D.db(), lvl = d.stat.rating ? nearestFoe(adjustRating(d.stat.rating, d.src === 'cc')) : D.foeLevel();
     coachHold = null; coachTries = {}; lastBeforeEv = { key: '', ev: null };
     db.play = { level: lvl, side: opp === 'w' ? 'b' : 'w', mode: 'normal', moves: [], at: Date.now(), resigned: false, opp: { nick: d.nick, side: opp, book: Prep.compact(d.book, opp) } };
     D.save(); renderPlay();
@@ -191,14 +192,14 @@ function bindPrep() {
 }
 
 export function renderSetup() {
-  const { main, db, heroLevel, save, FOE } = D;
-  setup.level ||= heroLevel();
-  main.innerHTML = $t`<div class="hello vs"><div><div><h1>Сыграй с ${FOE}</h1><p>${BROWSER ? $t('В веб-версии вместо Maia играет Stockfish, ослабленный под выбранный уровень: чем ниже уровень, тем чаще он берёт не лучший ход.') : $t('Эта нейросеть училась на партиях живых людей. Она играет и ошибается как они, а не как компьютер.')}</p></div>
-  <div><h3>Уровень</h3><div class="lvls">${LEVELS.map(l => `<button data-l="${l}" class="${l === setup.level ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+  const { main, db, foeLevel, save, FOE } = D;
+  setup.level ||= foeLevel();
+  main.innerHTML = $t`<div class="hello vs"><div><div><h1>Сыграй с ${FOE}</h1><p>Эта нейросеть училась на партиях живых людей. Она играет и ошибается как они, а не как компьютер.</p></div>
+  <div><h3>Уровень</h3><div class="lvls">${FOES.map(l => `<button data-l="${l}" class="${l === setup.level ? 'on' : ''}">${l}</button>`).join('')}</div><p class="mut">Рейтинг по шкале Lichess. На chess.com у таких игроков обычно на 100–250 меньше.</p></div>
   <div><h3>Твой цвет</h3><div class="opt">${[['w', $t('Белые')], ['b', $t('Чёрные')], ['r', $t('Случайно')]].map(([v, t]) => `<button data-s="${v}" class="${v === setup.side ? 'on' : ''}">${t}</button>`).join('')}</div></div>
   <div><h3>Часы</h3><div class="opt">${CLOCKS.map(([v, t]) => `<button data-tc="${v}" class="${v === setup.tc ? 'on' : ''}">${t}</button>`).join('')}</div></div>
   <div><h3>Режим</h3><div class="opt">${MODES.map(([v, t]) => `<button data-md="${v}" class="${v === setup.mode ? 'on' : ''}">${t}</button>`).join('')}</div></div>
-  <button class="btn pri" id="start">Начать партию</button>${prepHtml()}</div><aside aria-hidden="true"><i class="${RANK[setup.level]}"></i><b>${setup.level}</b></aside></div>`;
+  <button class="btn pri" id="start">Начать партию</button>${prepHtml()}</div><aside aria-hidden="true"><i class="${rank(setup.level)}"></i><b>${setup.level}</b></aside></div>`;
   main.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { setup.level = +b.dataset.l; renderSetup(); });
   main.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { setup.side = b.dataset.s; renderSetup(); });
   main.querySelectorAll('[data-tc]').forEach(b => b.onclick = () => { setup.tc = b.dataset.tc; renderSetup(); });
@@ -318,25 +319,22 @@ async function maiaMove(P, skipCoachN) {
   }
   const base = P.start || DEFAULT_POSITION;
   const pos = `fen ${base}` + (P.moves.length ? ' moves ' + P.moves.join(' ') : '');
-  let p = BROWSER ? await weakMove(pos, P.level) : await maia.policy(P.level, pos);
+  // В браузере сеть при первом запуске качается: ждём её 15 секунд, дальше ходит запасной соперник.
+  let p = await (BROWSER ? Promise.race([maia.policy(P.level, pos), sleep(15e3)]) : maia.policy(P.level, pos));
+  p = p?.length ? foePolicy(p, P.level) : BROWSER && thinking === me ? await weakMove(pos, P.level) : null;
   await wait;
   if (thinking !== me || db().play !== P || P.resigned) return;
   thinking = null;
   if (!p?.length) return toast($t('Maia не запустилась: ') + (maia.dead || $t('нет ответа')));
   if (P.mode === 'provoke' && D.badReplies) p = biasPolicy(p, D.badReplies());
-  let c = p.filter(x => x[1] >= 2); if (!c.length) c = p.slice(0, 1);
-  let r = Math.random() * c.reduce((s, x) => s + x[1], 0); const u = (c.find(x => (r -= x[1]) <= 0) || c[0])[0];
-  played(P, u); if (view() === 'play') drawPlay();
+  played(P, draw(p)); if (view() === 'play') drawPlay();
 }
 
-export async function weakMove(pos, level) {
-  // Сила задаётся самим движком (UCI_Elo от 1320, ниже Skill Level), поэтому берём его итоговый ход из bestmove:
-  // лучшие линии из info считаются в полную силу. MultiPV 4 нужен Skill Level, чтобы было из чего выбирать.
-  const me = playPos().turn();
-  const r = await D.engine.search({ pos, turn: me, movetime: 300, multipv: level >= 1320 ? 1 : 4, elo: level, live: true }).promise;
-  if (!r?.length) return null;
-  const u = r.best && r.best !== '(none)' ? r.best : r[0].pv?.[0];
-  return u ? [[u, 100]] : null;
+async function weakMove(pos, level) {
+  const ch = playPos(), me = ch.turn(), n = ch.moves().length;
+  const r = await D.engine.search({ pos, turn: me, depth: 5, multipv: n, live: true }).promise;
+  const l = (r || []).filter(x => x?.pv?.[0]).map(x => ({ uci: x.pv[0], win: C.winFor(x, me) }));
+  return l.length ? foeFromEval(l, level) : null;
 }
 
 function pace(P) {

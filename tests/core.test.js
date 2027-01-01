@@ -123,7 +123,7 @@ describe('core: phases, sacrifice, judge, accuracy, finish/refresh', () => {
     }));
     const an = C.finish(g, ev, {});
     assert.equal(an.v, C.VERSION);
-    assert.equal(C.VERSION, 5);
+    assert.equal(C.VERSION, 6);
     assert.equal(an.acc.w, 100);
     assert.equal(an.acc.b, 100);
     g.an = { ...an, preset: 'normal', mz: { w: 1500, b: 1500 } };

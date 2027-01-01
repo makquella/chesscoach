@@ -154,7 +154,7 @@ Chess Coach распространяется под [GNU GPL v3](LICENSE): ко�
 - `mac/` — приложение для macOS: окно на Swift с WKWebView, которое говорит с `web/` теми же сообщениями, что `host/Program.cs`. `mac/build.sh` собирает `ChessCoach.app` (Stockfish 19 universal, Lc0 из `mac/lc0.sh`, подпись ad-hoc), `mac/selftest.sh` запускает его в GitHub Actions и через мост страницы проверяет Stockfish, Maia и сохранение.
 - `host/` — окно и запуск движка, `web/` — интерфейс, `web/core.js` — правила оценки ходов.
 - `web/explain.js` — тренер: ищет вилки, связки, снятую защиту и другие причины ошибок и пишет о них текст.
-- `web/maia.js` — нейросети Maia (уровни 1100–1900) через Lc0. Видеокарта или процессор выбирается в настройках.
+- `web/maia.js` — нейросети Maia (уровни 1100–1900) через Lc0 и сила соперника 600–1900. Видеокарта или процессор выбирается в настройках.
 - `web/tactics.js` и `web/tactics.txt` — задачи на тактику из открытой базы Lichess (CC0).
 - `web/time.js` — разбор времени по часам из партий chess.com.
 - `web/lichess.js` — партии с Lichess за последние два месяца.
